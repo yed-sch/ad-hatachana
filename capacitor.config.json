@@ -1,0 +1,7 @@
+{
+  "appId": "il.adhatachana.app",
+  "appName": "עד התחנה",
+  "webDir": "www",
+  "backgroundColor": "#0a0f1e",
+  "android": { "allowMixedContent": false }
+}

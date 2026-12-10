@@ -1,0 +1,61 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'android/**'
+      - 'capacitor.config.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'scripts/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install dependencies and sync web assets
+        run: |
+          npm ci
+          npm run sync
+
+      - name: Build debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Publish APK to the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk ad-hatachana.apk
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest ad-hatachana.apk \
+            --title "עד התחנה לאנדרואיד" \
+            --notes "הורד את ad-hatachana.apk בטלפון ואשר התקנה ממקור לא ידוע. הקובץ נחתם תמיד באותו מפתח, ולכן עדכון מותקן מעל הגרסה הקודמת." \
+            --latest
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ad-hatachana-apk
+          path: ad-hatachana.apk

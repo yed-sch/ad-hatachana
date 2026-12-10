@@ -335,7 +335,7 @@ ul.tips li::before{content:"";width:6px;height:6px;border-radius:50%;background:
       <button class="btn sec" id="runDemo"><svg class="i"><use href="#i-route"/></svg>נסיעה מדומה להדגמה</button>
     </div>
     <div class="gtitle">כדי שזה יעבוד כשאתה ישן בדרך</div>
-    <div class="group"><ul class="tips">
+    <div class="group"><ul class="tips" id="tipsList">
       <li>השאר את האפליקציה פתוחה והמסך דלוק. דפדפנים מפסיקים לעקוב אחרי מיקום כשהמסך כבוי.</li>
       <li>חבר מטען אם אפשר. מעקב GPS רציף צורך סוללה.</li>
       <li>הנמך את בהירות המסך והגבר את הווליום. מצב "נא לא להפריע" עלול להשתיק את הצליל.</li>
@@ -364,6 +364,11 @@ const $=id=>document.getElementById(id);
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const ico=n=>'<svg class="i"><use href="#i-'+n+'"/></svg>';
 const rid=()=>Math.random().toString(36).slice(2,9);
+/* native Android shell (Capacitor): background location + native alarm */
+const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
+const BG=NATIVE?Capacitor.registerPlugin('BackgroundGeolocation'):null;
+const NA=NATIVE?Capacitor.registerPlugin('NativeAlarm'):null;
+const LN=NATIVE?Capacitor.registerPlugin('LocalNotifications'):null;
 
 /* ================= helpers ================= */
 function hav(a,b){const R=6371000,t=Math.PI/180,dLa=(b.lat-a.lat)*t,dLo=(b.lng-a.lng)*t;
@@ -468,7 +473,15 @@ function syncTrack(){
 }
 function startWatch(){
   if(S.watch!=null||S.sim)return;
-  if(!navigator.geolocation){S.err='המכשיר לא תומך באיתור מיקום';render();return}
+  if(!NATIVE&&!navigator.geolocation){S.err='המכשיר לא תומך באיתור מיקום';render();return}
+  if(NATIVE){
+    S.watch='pending';
+    BG.addWatcher({backgroundTitle:'עד התחנה פעילה',backgroundMessage:'עוקב אחרי הנסיעה ויעיר אותך לפני היעד',requestPermissions:true,stale:false,distanceFilter:10},
+      (loc,err)=>{if(err){if(err.code==='NOT_AUTHORIZED'){geoErr({code:1});try{BG.openSettings()}catch(e){}}else geoErr(err);return}
+        S.err=null;feed({lat:loc.latitude,lng:loc.longitude,acc:loc.accuracy,speed:loc.speed})}
+    ).then(id=>{if(S.watch==='pending')S.watch=id;else BG.removeWatcher({id})}).catch(e=>{S.watch=null;geoErr(e)});
+    return;
+  }
   try{S.watch=navigator.geolocation.watchPosition(p=>{S.err=null;feed({lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.accuracy,speed:p.coords.speed})},geoErr,{enableHighAccuracy:true,maximumAge:2000,timeout:25000})}catch(e){geoErr(e)}
 }
 function geoErr(err){
@@ -477,9 +490,11 @@ function geoErr(err){
   if(err&&err.code===1){stopWatch();alarms.forEach(a=>a.enabled=false);save();unlockScreen();toast('אין הרשאת מיקום. אשר גישה למיקום בדפדפן ונסה שוב, או נסה את ההדגמה.')}
   render();
 }
-function stopWatch(){if(S.watch!=null){try{navigator.geolocation.clearWatch(S.watch)}catch(e){}S.watch=null}}
+function stopWatch(){if(S.watch!=null){
+  if(NATIVE){const id=S.watch;S.watch=null;if(id!=='pending')try{BG.removeWatcher({id})}catch(e){}return}
+  try{navigator.geolocation.clearWatch(S.watch)}catch(e){}S.watch=null}}
 function stopSim(){clearInterval(S.sim);S.sim=null}
-async function lockScreen(){try{if('wakeLock' in navigator&&!S.wake){S.wake=await navigator.wakeLock.request('screen');S.wake.addEventListener('release',()=>S.wake=null)}}catch(e){}}
+async function lockScreen(){if(NATIVE)return;try{if('wakeLock' in navigator&&!S.wake){S.wake=await navigator.wakeLock.request('screen');S.wake.addEventListener('release',()=>S.wake=null)}}catch(e){}}
 function unlockScreen(){try{S.wake&&S.wake.release()}catch(e){}S.wake=null}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&needTrack())lockScreen()});
 
@@ -510,16 +525,21 @@ function feed(p){
 function ring(a,d){
   S.ringing=a;$('alarm').hidden=false;$('alP').textContent=(a.label&&a.label!==a.dest.name?a.label+' · ':'')+a.dest.name;$('alD').textContent=fmtS(d);
   $('alSnz').textContent='נודניק '+(a.snooze||3)+' דקות';
-  Player.play({sound:a.sound,volume:a.volume/100,gradual:a.gradual});
-  if(a.vibrate)vibLoop(true);
-  notify(a,d);
+  if(NATIVE){
+    const cs=a.sound==='custom'?store.get('customSound',null):null;
+    NA.start({sound:a.sound,volume:a.volume/100,gradual:a.gradual,vibrate:a.vibrate,title:'מתקרבים ל'+a.dest.name,text:'נשאר '+fmtS(d)+' · הקש כדי לכבות',data:cs&&cs.data?cs.data.split(',')[1]:''}).catch(()=>{Player.play({sound:a.sound,volume:a.volume/100,gradual:a.gradual})});
+  }else{
+    Player.play({sound:a.sound,volume:a.volume/100,gradual:a.gradual});
+    if(a.vibrate)vibLoop(true);
+    notify(a,d);
+  }
 }
 let vibT=null;function vibLoop(on){clearInterval(vibT);try{navigator.vibrate&&navigator.vibrate(0)}catch(e){}if(on){const v=()=>{try{navigator.vibrate&&navigator.vibrate([400,150,400,150,800])}catch(e){}};v();vibT=setInterval(v,2200)}}
-function silence(){const a=S.ringing;S.ringing=null;Player.stop();vibLoop(false);$('alarm').hidden=true;return a}
+function silence(){const a=S.ringing;S.ringing=null;Player.stop();vibLoop(false);if(NATIVE)try{NA.stop()}catch(e){}$('alarm').hidden=true;return a}
 $('alOff').onclick=()=>{const a=silence();if(a){a.enabled=false;if(!a.demo)save();if(a.demo)demoAlarm=null;syncTrack();render();toast('ההתראה כבויה. נסיעה טובה!')}};
 $('alSnz').onclick=()=>{const a=silence();if(a){rt(a).snoozeUntil=Date.now()+(a.snooze||3)*60000;toast('נעיר אותך שוב בעוד '+(a.snooze||3)+' דקות')}};
-function askNotif(){try{if('Notification' in window&&Notification.permission==='default')Notification.requestPermission().then(refreshChecks)}catch(e){}}
-function notify(a,d){try{if('Notification' in window&&Notification.permission==='granted'){const o={body:a.dest.name+' · נשאר '+fmtS(d),requireInteraction:true,tag:'arrive',vibrate:[300,150,300],icon:'icon-192.png',dir:'rtl',lang:'he'};
+function askNotif(){if(NATIVE){try{LN.requestPermissions()}catch(e){}return}try{if('Notification' in window&&Notification.permission==='default')Notification.requestPermission().then(refreshChecks)}catch(e){}}
+function notify(a,d){if(NATIVE)return;try{if('Notification' in window&&Notification.permission==='granted'){const o={body:a.dest.name+' · נשאר '+fmtS(d),requireInteraction:true,tag:'arrive',vibrate:[300,150,300],icon:'icon-192.png',dir:'rtl',lang:'he'};
   if(swReg&&swReg.showNotification)swReg.showNotification('מתקרבים ליעד',o);else new Notification('מתקרבים ליעד',o)}}catch(e){}}
 
 /* ================= maps ================= */
@@ -689,7 +709,17 @@ let swReg=null,deferred=null;
 function chk(cls,title,sub,btn){const d=document.createElement('div');d.className='chk '+cls;
   d.innerHTML='<span class="s">'+ico(cls==='ok'?'check':cls==='bad'?'x':'dash')+'</span><span class="l"><b>'+title+'</b><small>'+sub+'</small></span>';
   if(btn){const b=document.createElement('button');b.className='btn sec sm';b.textContent=btn[0];b.onclick=btn[1];d.appendChild(b)}return d}
+async function refreshChecksNative(){
+  const box=$('checks');box.innerHTML='';
+  box.appendChild(chk('mid','מיקום "תמיד"','בהגדרות המיקום של האפליקציה בחר "אפשר תמיד", כדי שהמעקב ימשיך כשהמסך כבוי',['פתח הגדרות',()=>BG.openSettings()]));
+  let ign=false;try{ign=(await NA.isIgnoringBattery()).value}catch(e){}
+  box.appendChild(chk(ign?'ok':'mid','אופטימיזציית סוללה',ign?'האפליקציה פטורה, והמעקב לא ייעצר':'אשר "ללא הגבלה", אחרת אנדרואיד עלול לעצור את המעקב',ign?null:['אשר',()=>NA.openBattery().then(()=>setTimeout(refreshChecks,1500))]));
+  let nt='prompt';try{nt=(await LN.checkPermissions()).display}catch(e){}
+  box.appendChild(chk(nt==='granted'?'ok':'mid','התראות במערכת',nt==='granted'?'מאושרות':'נדרשות להצגת ההתראה הקבועה ואזעקת המסך',nt==='granted'?null:['אשר',()=>LN.requestPermissions().then(refreshChecks)]));
+  box.appendChild(chk('mid','צליל ורטט','בדוק שהאזעקה נשמעת בעוצמה מספקת',['נגן בדיקה',()=>{NA.start({sound:DEF.sound,volume:.8,gradual:false,vibrate:true,title:'בדיקת צליל',text:'האזעקה פועלת'}).catch(()=>{});setTimeout(()=>{try{NA.stop()}catch(e){}},3500)}]));
+}
 async function refreshChecks(){
+  if(NATIVE)return refreshChecksNative();
   const box=$('checks');box.innerHTML='';
   let perm='prompt';try{perm=(await navigator.permissions.query({name:'geolocation'})).state}catch(e){}
   const secure=window.isSecureContext;
@@ -705,6 +735,7 @@ async function refreshChecks(){
 function testGps(){toast('בודק GPS…');if(!navigator.geolocation){toast('אין תמיכה במיקום');return}
   navigator.geolocation.getCurrentPosition(p=>{toast('GPS פעיל. דיוק '+Math.round(p.coords.accuracy)+' מ׳');refreshChecks()},e=>{toast(e.code===1?'המיקום חסום. אשר אותו בהגדרות הדפדפן.':'לא התקבל אות GPS');refreshChecks()},{enableHighAccuracy:true,timeout:15000})}
 function openSettings(){
+  if(NATIVE){$('tipsList').innerHTML='<li>בחר בהרשאת המיקום "אפשר תמיד" ואשר "ללא הגבלה" באופטימיזציית הסוללה.</li><li>אפשר לכבות את המסך. האפליקציה ממשיכה לעקוב ומעירה באזעקה גם כשהטלפון נעול.</li><li>בסרגל ההתראות תופיע הודעה קבועה כל עוד יש התראה פעילה. זה מה שמאפשר מעקב ברקע.</li><li>האזעקה משמיעה בעוצמת השעון המעורר של הטלפון, גם כשהוא על שקט. מצב "נא לא להפריע" יכול להשתיק אותה, ולכן בדוק פעם אחת בנסיעה מדומה.</li><li>בתוך מנהרה או תחנה תת־קרקעית ה־GPS מפסיק לעדכן. כדאי להגדיר רדיוס גדול יותר.</li>'}
   const ds=$('defSound');ds.innerHTML='';SOUNDS.forEach(s=>{const o=document.createElement('option');o.value=s.id;o.textContent=s.name;ds.appendChild(o)});ds.value=DEF.sound;
   $('defRadius').value=String(DEF.radius);
   const ios=/iphone|ipad|ipod/i.test(navigator.userAgent);$('iosHint').hidden=!ios||!!navigator.standalone;$('install').hidden=!deferred;
