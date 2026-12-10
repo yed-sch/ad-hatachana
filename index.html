@@ -557,7 +557,7 @@ function setDest(d,fit,keepLabel){
   const ll=[d.lat,d.lng];
   if(!edMk){edMk=L.marker(ll,{icon:destIcon(),interactive:false}).addTo(edMap);edCircle=L.circle(ll,{radius:ed.radius,color:'#ffb21e',weight:2,dashArray:'6 6',fillColor:'#ffb21e',fillOpacity:.1,interactive:false}).addTo(edMap)}
   else{edMk.setLatLng(ll);edCircle.setLatLng(ll).setRadius(ed.radius)}
-  if(fit)edMap.fitBounds(edCircle.getBounds().pad(.6));
+  if(fit)edMap.fitBounds(edCircle.getBounds().pad(.12));
   if(!keepLabel&&!$('label').value.trim()&&d.name!=='נקודה במפה')$('label').placeholder=d.name;
 }
 const RADII=[500,1000,2000,5000];
