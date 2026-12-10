@@ -366,9 +366,11 @@ const ico=n=>'<svg class="i"><use href="#i-'+n+'"/></svg>';
 const rid=()=>Math.random().toString(36).slice(2,9);
 /* native Android shell (Capacitor): background location + native alarm */
 const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
-const BG=NATIVE?Capacitor.registerPlugin('BackgroundGeolocation'):null;
-const NA=NATIVE?Capacitor.registerPlugin('NativeAlarm'):null;
+const plug=n=>{try{if(window.Capacitor.registerPlugin)return window.Capacitor.registerPlugin(n)}catch(e){}return (window.Capacitor.Plugins||{})[n]||null};
+const BG=NATIVE?plug('BackgroundGeolocation'):null;
+const NA=NATIVE?plug('NativeAlarm'):null;
 
+window.addEventListener('error',e=>{try{const t=document.getElementById('toast');t.textContent='שגיאה: '+(e.message||'לא ידועה');t.classList.add('show')}catch(x){}});
 /* ================= helpers ================= */
 function hav(a,b){const R=6371000,t=Math.PI/180,dLa=(b.lat-a.lat)*t,dLo=(b.lng-a.lng)*t;
   const x=Math.sin(dLa/2)**2+Math.cos(a.lat*t)*Math.cos(b.lat*t)*Math.sin(dLo/2)**2;return 2*R*Math.asin(Math.sqrt(x))}
