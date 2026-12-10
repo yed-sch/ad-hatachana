@@ -1,5 +1,6 @@
 package il.adhatachana.app;
 
+import android.Manifest;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -22,10 +23,14 @@ import android.util.Base64;
 
 import androidx.core.app.NotificationCompat;
 
+import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -34,7 +39,9 @@ import java.io.FileOutputStream;
  * Plays the alarm natively, on the alarm audio stream, so it keeps ringing with the screen off
  * and while the web view is in the background. Also posts a full-screen notification that opens the app.
  */
-@CapacitorPlugin(name = "NativeAlarm")
+@CapacitorPlugin(name = "NativeAlarm", permissions = {
+        @Permission(strings = { Manifest.permission.POST_NOTIFICATIONS }, alias = "notifications")
+})
 public class NativeAlarmPlugin extends Plugin {
     private static final String CHANNEL_ID = "alarm_ring";
     private static final int NOTIF_ID = 4711;
@@ -135,6 +142,32 @@ public class NativeAlarmPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void checkNotifications(PluginCall call) {
+        JSObject r = new JSObject();
+        boolean ok = Build.VERSION.SDK_INT < 33 || getPermissionState("notifications") == PermissionState.GRANTED;
+        r.put("display", ok ? "granted" : "prompt");
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void requestNotifications(PluginCall call) {
+        if (Build.VERSION.SDK_INT < 33 || getPermissionState("notifications") == PermissionState.GRANTED) {
+            JSObject r = new JSObject();
+            r.put("display", "granted");
+            call.resolve(r);
+            return;
+        }
+        requestPermissionForAlias("notifications", call, "notificationsCallback");
+    }
+
+    @PermissionCallback
+    private void notificationsCallback(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("display", getPermissionState("notifications") == PermissionState.GRANTED ? "granted" : "denied");
+        call.resolve(r);
+    }
+
+    @PluginMethod
     public void openBattery(PluginCall call) {
         Context ctx = getContext();
         try {
@@ -155,7 +188,7 @@ public class NativeAlarmPlugin extends Plugin {
 
     @PluginMethod
     public void isIgnoringBattery(PluginCall call) {
-        com.getcapacitor.JSObject r = new com.getcapacitor.JSObject();
+        JSObject r = new JSObject();
         try {
             PowerManager pm = (PowerManager) getContext().getSystemService(Context.POWER_SERVICE);
             r.put("value", pm != null && pm.isIgnoringBatteryOptimizations(getContext().getPackageName()));

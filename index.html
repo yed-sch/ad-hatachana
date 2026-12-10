@@ -368,7 +368,6 @@ const rid=()=>Math.random().toString(36).slice(2,9);
 const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const BG=NATIVE?Capacitor.registerPlugin('BackgroundGeolocation'):null;
 const NA=NATIVE?Capacitor.registerPlugin('NativeAlarm'):null;
-const LN=NATIVE?Capacitor.registerPlugin('LocalNotifications'):null;
 
 /* ================= helpers ================= */
 function hav(a,b){const R=6371000,t=Math.PI/180,dLa=(b.lat-a.lat)*t,dLo=(b.lng-a.lng)*t;
@@ -538,7 +537,7 @@ let vibT=null;function vibLoop(on){clearInterval(vibT);try{navigator.vibrate&&na
 function silence(){const a=S.ringing;S.ringing=null;Player.stop();vibLoop(false);if(NATIVE)try{NA.stop()}catch(e){}$('alarm').hidden=true;return a}
 $('alOff').onclick=()=>{const a=silence();if(a){a.enabled=false;if(!a.demo)save();if(a.demo)demoAlarm=null;syncTrack();render();toast('ההתראה כבויה. נסיעה טובה!')}};
 $('alSnz').onclick=()=>{const a=silence();if(a){rt(a).snoozeUntil=Date.now()+(a.snooze||3)*60000;toast('נעיר אותך שוב בעוד '+(a.snooze||3)+' דקות')}};
-function askNotif(){if(NATIVE){try{LN.requestPermissions()}catch(e){}return}try{if('Notification' in window&&Notification.permission==='default')Notification.requestPermission().then(refreshChecks)}catch(e){}}
+function askNotif(){if(NATIVE){try{NA.requestNotifications()}catch(e){}return}try{if('Notification' in window&&Notification.permission==='default')Notification.requestPermission().then(refreshChecks)}catch(e){}}
 function notify(a,d){if(NATIVE)return;try{if('Notification' in window&&Notification.permission==='granted'){const o={body:a.dest.name+' · נשאר '+fmtS(d),requireInteraction:true,tag:'arrive',vibrate:[300,150,300],icon:'icon-192.png',dir:'rtl',lang:'he'};
   if(swReg&&swReg.showNotification)swReg.showNotification('מתקרבים ליעד',o);else new Notification('מתקרבים ליעד',o)}}catch(e){}}
 
@@ -714,8 +713,8 @@ async function refreshChecksNative(){
   box.appendChild(chk('mid','מיקום "תמיד"','בהגדרות המיקום של האפליקציה בחר "אפשר תמיד", כדי שהמעקב ימשיך כשהמסך כבוי',['פתח הגדרות',()=>BG.openSettings()]));
   let ign=false;try{ign=(await NA.isIgnoringBattery()).value}catch(e){}
   box.appendChild(chk(ign?'ok':'mid','אופטימיזציית סוללה',ign?'האפליקציה פטורה, והמעקב לא ייעצר':'אשר "ללא הגבלה", אחרת אנדרואיד עלול לעצור את המעקב',ign?null:['אשר',()=>NA.openBattery().then(()=>setTimeout(refreshChecks,1500))]));
-  let nt='prompt';try{nt=(await LN.checkPermissions()).display}catch(e){}
-  box.appendChild(chk(nt==='granted'?'ok':'mid','התראות במערכת',nt==='granted'?'מאושרות':'נדרשות להצגת ההתראה הקבועה ואזעקת המסך',nt==='granted'?null:['אשר',()=>LN.requestPermissions().then(refreshChecks)]));
+  let nt='prompt';try{nt=(await NA.checkNotifications()).display}catch(e){}
+  box.appendChild(chk(nt==='granted'?'ok':'mid','התראות במערכת',nt==='granted'?'מאושרות':'נדרשות להצגת ההתראה הקבועה ואזעקת המסך',nt==='granted'?null:['אשר',()=>NA.requestNotifications().then(refreshChecks)]));
   box.appendChild(chk('mid','צליל ורטט','בדוק שהאזעקה נשמעת בעוצמה מספקת',['נגן בדיקה',()=>{NA.start({sound:DEF.sound,volume:.8,gradual:false,vibrate:true,title:'בדיקת צליל',text:'האזעקה פועלת'}).catch(()=>{});setTimeout(()=>{try{NA.stop()}catch(e){}},3500)}]));
 }
 async function refreshChecks(){
