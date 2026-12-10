@@ -33,7 +33,8 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - uses: android-actions/setup-android@v3
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
       - name: Install dependencies and sync web assets
         run: |
@@ -42,7 +43,15 @@ jobs:
 
       - name: Build debug APK
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+        run: |
+          set -o pipefail
+          ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+
+      - name: Surface build errors
+        if: failure()
+        run: |
+          msg=$(grep -E -A10 "What went wrong|error:|FAILURE" build.log | head -40 | sed ':a;N;$!ba;s/\n/%0A/g' | cut -c1-3500)
+          echo "::error title=Gradle build failed::$msg"
 
       - name: Publish APK to the latest release
         env:
