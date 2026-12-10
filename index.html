@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>עד התחנה</title>
+<meta name="claude:search" content="שעון מעורר מבוסס מיקום בעברית, אפליקציית ווב להתקנה. יוצרים כמה התראות לפי יעד ורדיוס או זמן הגעה, בוחרים צליל ועוצמה, והאפליקציה מעירה כשמתקרבים לתחנה באוטובוס או ברכבת. עיצוב כהה לנסיעות לילה, מפה, מסך נסיעה חי ומצב הדגמה.">
+<meta name="theme-color" content="#0a0f1e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="עד התחנה">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&family=Rubik:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+/* Plan: night-travel dark UI. Alarm-clock home (clock, alarm cards with switches), full-screen pages for editor, live trip and settings. One amber accent; green/red only for state. */
+:root{
+  --bg:#0a0f1e; --panel:#111a31; --panel2:#17223f; --line:#26345c;
+  --text:#eef2ff; --mut:#9aa7cb; --accent:#ffb21e; --accent-ink:#1b1200;
+  --ok:#38d9a0; --danger:#ff5a5f; --blue:#4da3ff;
+  --display:'Rubik','Heebo',system-ui,sans-serif; --body:'Heebo',system-ui,-apple-system,'Segoe UI',sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--body);-webkit-tap-highlight-color:transparent;overflow:hidden;overscroll-behavior:none}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+[hidden]{display:none!important}
+
+/* ---------- HOME ---------- */
+#home{height:100%;display:flex;flex-direction:column;padding:max(14px,env(safe-area-inset-top)) 0 0}
+.bar{display:flex;justify-content:space-between;align-items:center;padding:0 16px}
+.brand{display:flex;align-items:center;gap:8px;font-family:var(--display);font-weight:600;font-size:16px}
+.brand svg{color:var(--accent)}
+.iconbtn{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;background:var(--panel);border:1px solid var(--line);color:var(--text)}
+.clock{padding:14px 20px 10px}
+.clock .t{font-family:var(--display);font-weight:500;font-size:76px;line-height:1;letter-spacing:-2px;font-variant-numeric:tabular-nums}
+.clock .d{margin-top:6px;color:var(--mut);font-size:15px}
+.live{margin:6px 16px 4px;display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;background:linear-gradient(135deg,rgba(56,217,160,.16),rgba(77,163,255,.1));border:1px solid rgba(56,217,160,.4);width:calc(100% - 32px);text-align:start}
+.live .dot{width:10px;height:10px;border-radius:50%;background:var(--ok);animation:ping 1.6s infinite;flex:none}
+@keyframes ping{70%{box-shadow:0 0 0 9px rgba(56,217,160,0)}100%{box-shadow:0 0 0 0 rgba(56,217,160,0)}}
+.live b{display:block;font-size:15px}
+.live small{color:var(--mut);font-size:13px}
+.live .go{margin-inline-start:auto;color:var(--ok)}
+.live.wait{border-color:rgba(255,178,30,.5);background:rgba(255,178,30,.1)}
+.live.wait .dot{background:var(--accent);animation:none}
+#resume{margin:6px 16px 0;width:calc(100% - 32px);padding:12px 14px;border-radius:14px;background:rgba(255,178,30,.14);border:1px solid rgba(255,178,30,.55);color:var(--text);font-weight:600;font-size:14px;text-align:start}
+.listhead{display:flex;justify-content:space-between;align-items:center;padding:14px 20px 8px;color:var(--mut);font-size:14px;font-weight:500}
+#list{flex:1;min-height:0;overflow-y:auto;padding:0 16px calc(110px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px}
+.card{display:flex;align-items:center;gap:12px;padding:16px;border-radius:20px;background:var(--panel);border:1px solid var(--line);text-align:start;width:100%;transition:border-color .2s,opacity .2s}
+.card.on{border-color:rgba(255,178,30,.6);background:linear-gradient(180deg,#16203a,var(--panel))}
+.card .main{flex:1;min-width:0}
+.card .lab{font-family:var(--display);font-size:20px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .sub{margin-top:3px;color:var(--mut);font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .tags{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+.tag{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:99px;background:var(--panel2);border:1px solid var(--line);font-size:12.5px;color:var(--mut)}
+.tag svg{width:14px;height:14px}
+.tag.hot{color:var(--accent);border-color:rgba(255,178,30,.5)}
+.card:not(.on) .lab{opacity:.75}
+.toggle{position:relative;width:54px;height:32px;flex:none}
+.toggle input{position:absolute;inset:0;opacity:0;cursor:pointer;margin:0;z-index:1}
+.toggle i{position:absolute;inset:0;border-radius:99px;background:var(--line);transition:.2s}
+.toggle i::after{content:"";position:absolute;top:3px;inset-inline-start:3px;width:26px;height:26px;border-radius:50%;background:#fff;transition:.2s}
+.toggle input:checked+i{background:var(--accent)}
+.toggle input:checked+i::after{inset-inline-start:25px;background:var(--accent-ink)}
+.toggle input:focus-visible+i{outline:2px solid var(--accent);outline-offset:2px}
+.toggle.sm{width:46px;height:28px}.toggle.sm i::after{width:22px;height:22px}.toggle.sm input:checked+i::after{inset-inline-start:21px}
+.empty{margin:18px 6px;padding:28px 20px;text-align:center;border:1px dashed var(--line);border-radius:22px;color:var(--mut)}
+.empty svg.art{width:130px;height:auto;margin-bottom:10px}
+.empty h3{font-family:var(--display);font-size:20px;color:var(--text);margin-bottom:6px}
+.empty p{font-size:14.5px;line-height:1.5;text-wrap:balance}
+.empty .btn{margin-top:16px}
+#addbar{position:fixed;inset-inline:0;bottom:0;padding:24px 16px calc(16px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 40%);z-index:20;pointer-events:none}
+#addbar .btn{pointer-events:auto}
+.btn{border-radius:16px;padding:14px 18px;font-weight:700;font-size:16px;display:inline-flex;justify-content:center;align-items:center;gap:8px;transition:transform .12s}
+.btn:active{transform:scale(.98)}
+.btn.main{background:var(--accent);color:var(--accent-ink);width:100%;padding:16px;font-size:17px;box-shadow:0 8px 24px rgba(255,178,30,.25)}
+.btn.sec{background:var(--panel2);border:1px solid var(--line)}
+.btn.ghost{color:var(--mut);font-weight:500;font-size:14px;padding:10px}
+.btn.danger{background:rgba(255,90,95,.12);color:#ff8a8e;border:1px solid rgba(255,90,95,.35)}
+.btn.sm{padding:9px 14px;font-size:14px;border-radius:12px}
+
+/* ---------- PAGES ---------- */
+.page{position:fixed;inset:0;z-index:100;background:var(--bg);display:flex;flex-direction:column;transform:translateY(102%);transition:transform .32s cubic-bezier(.2,.8,.2,1);visibility:hidden}
+.page.open{transform:none;visibility:visible}
+.phead{display:flex;align-items:center;gap:10px;padding:max(12px,env(safe-area-inset-top)) 14px 10px;border-bottom:1px solid var(--line);background:var(--bg)}
+.phead h2{flex:1;font-family:var(--display);font-size:19px;font-weight:600}
+.pbody{flex:1;min-height:0;overflow-y:auto;padding:14px 16px calc(120px + env(safe-area-inset-bottom))}
+.pfoot{position:absolute;inset-inline:0;bottom:0;padding:18px 16px calc(14px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 35%);display:flex;gap:10px}
+.group{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:6px 14px;margin-bottom:14px}
+.gtitle{font-size:13px;color:var(--mut);font-weight:500;margin:6px 4px 8px}
+.line{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.line:last-child{border-bottom:0}
+.line .l{display:flex;flex-direction:column;gap:2px;min-width:0}
+.line .l b{font-weight:500;font-size:15px}
+.line .l small{color:var(--mut);font-size:12.5px}
+.input,select.input{width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:13px 14px;font-size:16px}
+.input::placeholder{color:#6f7da6}
+select.input{width:auto;padding:8px 10px;font-size:14px;border-radius:10px}
+#edmap,#lvmap{direction:ltr;background:
+  linear-gradient(var(--line) 1px,transparent 1px) 0 0/48px 48px,
+  linear-gradient(90deg,var(--line) 1px,transparent 1px) 0 0/48px 48px,#0d1428}
+#edmap{height:230px;border-radius:18px;border:1px solid var(--line);overflow:hidden;margin-bottom:12px}
+.leaflet-container{background:#0d1428;font-family:var(--body)}
+.leaflet-control-attribution{background:rgba(10,15,30,.75)!important;color:var(--mut)!important;font-size:10px}
+.leaflet-control-attribution a{color:var(--mut)!important}
+.srch{display:flex;gap:8px;margin-bottom:8px}
+.srch .btn{padding:0 14px}
+#results{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-bottom:10px;background:var(--panel)}
+#results button{text-align:start;padding:11px 14px;font-size:14px;border-bottom:1px solid var(--line)}
+#results button:last-child{border-bottom:0}
+#results .msg{padding:11px 14px;font-size:14px;color:var(--mut)}
+.dest{display:flex;align-items:center;gap:12px;padding:12px 14px;background:var(--panel2);border:1px solid var(--line);border-radius:14px;margin-bottom:10px}
+.dest .ic{width:36px;height:36px;border-radius:11px;background:rgba(255,178,30,.14);color:var(--accent);display:grid;place-items:center;flex:none}
+.dest b{display:block;font-size:15px}
+.dest small{color:var(--mut);font-size:12.5px}
+.dest .star{margin-inline-start:auto;color:var(--mut);padding:6px}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:999px;background:var(--panel2);border:1px solid var(--line);font-size:14px;font-weight:500}
+.chip[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700}
+.chip .x{opacity:.6;padding:0 2px;font-size:16px;line-height:1}
+.rng{padding:10px 0 6px}
+.rng .top{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px}
+.rng .top label{font-size:15px;font-weight:500}
+.rng .top output{font-family:var(--display);font-weight:600;font-size:19px;color:var(--accent);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--accent);height:28px}
+.snd{display:flex;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid var(--line);width:100%;text-align:start}
+.snd:last-child{border-bottom:0}
+.snd .rad{width:22px;height:22px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;flex:none}
+.snd[aria-checked=true] .rad{border-color:var(--accent)}
+.snd[aria-checked=true] .rad::after{content:"";width:10px;height:10px;border-radius:50%;background:var(--accent)}
+.snd .l{flex:1;min-width:0}
+.snd .l b{display:block;font-weight:500;font-size:15px}
+.snd .l small{color:var(--mut);font-size:12.5px}
+.snd .play{width:38px;height:38px;border-radius:50%;background:var(--panel2);border:1px solid var(--line);display:grid;place-items:center;flex:none}
+.snd .play.playing{background:var(--accent);color:var(--accent-ink)}
+.hint{font-size:12.5px;color:var(--mut);margin:2px 4px 14px;line-height:1.5}
+
+/* live page */
+#lvmap{height:44%;flex:none;position:relative}
+.lvsheet{flex:1;min-height:0;overflow-y:auto;padding:16px 18px calc(24px + env(safe-area-inset-bottom));background:var(--panel);border-top:1px solid var(--line);border-radius:22px 22px 0 0;margin-top:-18px;position:relative;z-index:500}
+.ringwrap{position:relative;width:200px;height:200px;margin:0 auto 6px}
+.ringwrap svg{width:100%;height:100%;transform:rotate(-90deg)}
+.ringwrap circle{fill:none;stroke-width:11}
+.ringwrap .bg{stroke:var(--panel2)}
+.ringwrap .fg{stroke:var(--accent);stroke-linecap:round;transition:stroke-dashoffset .7s}
+.ringwrap .c{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center}
+.ringwrap .n{font-family:var(--display);font-weight:600;font-size:46px;line-height:1;font-variant-numeric:tabular-nums}
+.ringwrap .u{color:var(--mut);font-size:15px;margin-top:2px}
+.lvname{text-align:center;font-family:var(--display);font-weight:600;font-size:19px}
+.lvsub{text-align:center;color:var(--mut);font-size:13.5px;margin:2px 0 14px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px}
+.stat{background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:10px 6px;text-align:center}
+.stat b{display:block;font-family:var(--display);font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}
+.stat small{font-size:12px;color:var(--mut)}
+.mk-dest{width:34px;height:34px;margin:-17px 0 0 -17px;display:grid;place-items:center;border-radius:50%;background:var(--accent);color:var(--accent-ink);box-shadow:0 0 0 6px rgba(255,178,30,.25),0 4px 14px rgba(0,0,0,.5)}
+.mk-dest svg{width:18px;height:18px}
+.mk-me{width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:var(--blue);border:3px solid #fff;animation:me 2s infinite}
+@keyframes me{70%{box-shadow:0 0 0 14px rgba(77,163,255,0)}100%{box-shadow:0 0 0 0 rgba(77,163,255,0)}}
+
+/* checks */
+.chk{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.chk:last-child{border-bottom:0}
+.chk .s{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--panel2);color:var(--mut)}
+.chk .s svg{width:15px;height:15px;stroke-width:3}
+.chk.ok .s{background:rgba(56,217,160,.18);color:var(--ok)}
+.chk.bad .s{background:rgba(255,90,95,.16);color:var(--danger)}
+.chk.mid .s{background:rgba(255,178,30,.16);color:var(--accent)}
+.chk .l{flex:1;min-width:0}.chk .l b{display:block;font-weight:500;font-size:15px}.chk .l small{color:var(--mut);font-size:12.5px}
+ul.tips{list-style:none;padding:8px 0}
+ul.tips li{padding:8px 0;font-size:14px;color:var(--mut);line-height:1.5;display:flex;gap:10px}
+ul.tips li::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent);margin-top:9px;flex:none}
+
+/* alarm overlay */
+#alarm{position:fixed;inset:0;z-index:2000;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:12px;padding:24px;text-align:center;background:radial-gradient(circle at 50% 30%,#ff9d00 0,#c25a00 55%,#4a1d00 100%);animation:flash 1s infinite alternate}
+@keyframes flash{to{filter:brightness(1.25)}}
+#alarm .bell{width:100px;height:100px;border-radius:50%;background:rgba(255,255,255,.16);display:grid;place-items:center;animation:shake .6s infinite}
+#alarm .bell svg{width:54px;height:54px;color:#fff;stroke-width:1.8}
+@keyframes shake{0%,100%{transform:rotate(-12deg)}50%{transform:rotate(12deg)}}
+#alarm h1{font-family:var(--display);font-size:42px;font-weight:600;color:#fff;text-wrap:balance}
+#alarm p{font-size:19px;color:#ffe9c4;max-width:22em}
+#alarm .d{font-family:var(--display);font-size:58px;font-weight:600;color:#fff;font-variant-numeric:tabular-nums}
+#alarm .btns{display:flex;flex-direction:column;gap:10px;width:100%;max-width:340px;margin-top:10px}
+#alarm .btns button{padding:18px;border-radius:18px;font-size:19px;font-weight:700}
+#alarm .off{background:#fff;color:#3d1700}
+#alarm .snz{background:rgba(0,0,0,.28);color:#fff;border:1px solid rgba(255,255,255,.3)}
+#toast{position:fixed;inset-inline:16px;top:calc(14px + env(safe-area-inset-top));z-index:3000;background:#22305a;border:1px solid var(--line);padding:13px 16px;border-radius:14px;font-size:14.5px;box-shadow:0 8px 24px rgba(0,0,0,.5);transition:.25s;transform:translateY(-220%);pointer-events:none}
+#toast.show{transform:none}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z" fill="currentColor"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-loc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/></symbol>
+  <symbol id="i-vol" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></symbol>
+  <symbol id="i-vib" viewBox="0 0 24 24"><rect x="8" y="3" width="8" height="18" rx="2"/><path d="M4 8v8M20 8v8"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-dash" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+  <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.5"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7"/><path d="M6 10v9h12v-9"/></symbol>
+</svg>
+
+<!-- HOME -->
+<main id="home">
+  <div class="bar">
+    <div class="brand"><svg class="i"><use href="#i-pin"/></svg>עד התחנה</div>
+    <button class="iconbtn" id="openSettings" aria-label="הגדרות ובדיקת מוכנות"><svg class="i"><use href="#i-gear"/></svg></button>
+  </div>
+  <div class="clock"><div class="t" id="clockT">--:--</div><div class="d" id="clockD"></div></div>
+  <button class="live" id="liveStrip" hidden><span class="dot"></span><span><b id="liveB"></b><small id="liveS"></small></span><svg class="i go" style="transform:scaleX(-1)"><use href="#i-back"/></svg></button>
+  <button id="resume" hidden>הדף נטען מחדש בזמן שהתראה פעילה. הקש כאן כדי להפעיל מחדש את הצליל.</button>
+  <div class="listhead"><span>ההתראות שלי</span><span id="count"></span></div>
+  <div id="list"></div>
+  <div id="addbar"><button class="btn main" id="add"><svg class="i"><use href="#i-plus"/></svg>התראה חדשה</button></div>
+</main>
+
+<!-- EDITOR -->
+<section class="page" id="editor" aria-label="עריכת התראה">
+  <div class="phead">
+    <button class="iconbtn" id="edClose" aria-label="סגור"><svg class="i"><use href="#i-close"/></svg></button>
+    <h2 id="edTitle">התראה חדשה</h2>
+    <button class="btn sec sm" id="edSim"><svg class="i" style="width:16px;height:16px"><use href="#i-route"/></svg>הדמיה</button>
+  </div>
+  <div class="pbody">
+    <div class="gtitle">יעד</div>
+    <form class="srch" id="srchForm" autocomplete="off">
+      <input class="input" id="q" type="search" placeholder="חפש תחנה, כתובת או עיר" aria-label="חיפוש יעד" enterkeyhint="search">
+      <button class="btn sec" type="submit" aria-label="חפש"><svg class="i"><use href="#i-search"/></svg></button>
+    </form>
+    <div id="results" hidden></div>
+    <div id="edmap" role="application" aria-label="מפה לבחירת יעד"></div>
+    <div class="dest"><div class="ic"><svg class="i"><use href="#i-pin"/></svg></div><div><b id="destName">עוד לא נבחר יעד</b><small id="destSub">חפש למעלה או הקש על המפה</small></div>
+      <button class="star" id="saveplace" aria-label="שמור מקום" hidden><svg class="i"><use href="#i-star"/></svg></button></div>
+    <div id="placesBox" hidden style="margin-bottom:14px"><div class="gtitle">מקומות שמורים</div><div class="chips" id="places"></div></div>
+
+    <div class="gtitle">שם ההתראה</div>
+    <div class="group" style="padding:10px 14px"><input class="input" id="label" placeholder="למשל: תחנת הבית" maxlength="40" aria-label="שם ההתראה" style="background:transparent;border:0;padding:6px 0"></div>
+
+    <div class="gtitle">מתי להעיר</div>
+    <div class="group">
+      <div class="rng">
+        <div class="top"><label for="radius">כשנשאר עד היעד</label><output id="radiusOut" for="radius"></output></div>
+        <div class="chips" id="rchips" style="margin-bottom:8px"></div>
+        <input type="range" id="radius" min="200" max="10000" step="100" value="2000">
+      </div>
+      <div class="line"><div class="l"><b>גם לפי זמן הגעה</b><small>מעיר כשנשארו פחות דקות מהמוגדר, המוקדם מביניהם</small></div>
+        <span class="toggle sm"><input type="checkbox" id="useTime" aria-label="הפעל התראה לפי זמן הגעה"><i></i></span></div>
+      <div class="line" id="minsRow" hidden><div class="l"><b>דקות עד ההגעה</b></div>
+        <select class="input" id="mins" aria-label="דקות עד ההגעה"><option>3</option><option>5</option><option>10</option><option>15</option><option>20</option><option>30</option></select></div>
+      <div class="line"><div class="l"><b>צלצול עדין לפני</b><small>צליל קצר וחלש כשאתה בערך פי 2 רחוק יותר</small></div>
+        <span class="toggle sm"><input type="checkbox" id="heads" aria-label="צלצול עדין מוקדם"><i></i></span></div>
+    </div>
+
+    <div class="gtitle">צליל</div>
+    <div class="group" id="sounds" role="radiogroup" aria-label="בחירת צליל"></div>
+    <div class="group">
+      <div class="rng"><div class="top"><label for="volume">עוצמה</label><output id="volOut"></output></div><input type="range" id="volume" min="10" max="100" step="5"></div>
+      <div class="line"><div class="l"><b>העוצמה עולה בהדרגה</b><small>מתחיל חלש ומתחזק עד שתכבה</small></div><span class="toggle sm"><input type="checkbox" id="gradual" aria-label="עוצמה עולה בהדרגה"><i></i></span></div>
+      <div class="line"><div class="l"><b>רטט</b></div><span class="toggle sm"><input type="checkbox" id="vibrate" aria-label="רטט"><i></i></span></div>
+      <div class="line"><div class="l"><b>נודניק</b><small>כמה זמן עד שהצלצול חוזר</small></div>
+        <select class="input" id="snooze" aria-label="משך נודניק"><option value="1">דקה</option><option value="3">3 דקות</option><option value="5">5 דקות</option><option value="10">10 דקות</option></select></div>
+    </div>
+    <p class="hint">העוצמה היא ביחס לעוצמת המכשיר. הגבר את הווליום של הטלפון לפני שנרדמים, ובדוק את הצליל בכפתור ההפעלה.</p>
+  </div>
+  <div class="pfoot">
+    <button class="btn danger" id="edDelete" aria-label="מחק התראה"><svg class="i"><use href="#i-trash"/></svg></button>
+    <button class="btn main" id="edSave" style="flex:1"><svg class="i"><use href="#i-check"/></svg>שמור והפעל</button>
+  </div>
+</section>
+
+<!-- LIVE -->
+<section class="page" id="live" aria-label="נסיעה בעיצומה">
+  <div class="phead">
+    <button class="iconbtn" id="lvClose" aria-label="חזרה"><svg class="i"><use href="#i-close"/></svg></button>
+    <h2>הנסיעה שלך</h2>
+    <button class="iconbtn" id="lvLocate" aria-label="המיקום שלי"><svg class="i"><use href="#i-loc"/></svg></button>
+  </div>
+  <div id="lvmap" role="application" aria-label="מפת הנסיעה"></div>
+  <div class="lvsheet">
+    <div class="ringwrap">
+      <svg viewBox="0 0 120 120"><circle class="bg" cx="60" cy="60" r="52"/><circle class="fg" id="ringfg" cx="60" cy="60" r="52" stroke-dasharray="326.7" stroke-dashoffset="326.7"/></svg>
+      <div class="c"><div class="n" id="lvN">--</div><div class="u" id="lvU">מחפש GPS</div></div>
+    </div>
+    <div class="lvname" id="lvName"></div>
+    <div class="lvsub" id="lvSub"></div>
+    <div class="stats">
+      <div class="stat"><b id="sEta">--</b><small>זמן משוער</small></div>
+      <div class="stat"><b id="sSpd">--</b><small>קמ״ש</small></div>
+      <div class="stat"><b id="sAcc">--</b><small>דיוק GPS</small></div>
+    </div>
+    <button class="btn danger" style="width:100%" id="lvOff">כבה את ההתראה</button>
+  </div>
+</section>
+
+<!-- SETTINGS -->
+<section class="page" id="settings" aria-label="הגדרות">
+  <div class="phead">
+    <button class="iconbtn" id="stClose" aria-label="סגור"><svg class="i"><use href="#i-close"/></svg></button>
+    <h2>הגדרות ומוכנות לנסיעה</h2>
+  </div>
+  <div class="pbody">
+    <div class="gtitle">בדיקת מוכנות</div>
+    <div class="group" id="checks"></div>
+    <div class="gtitle">ברירות מחדל להתראה חדשה</div>
+    <div class="group">
+      <div class="line"><div class="l"><b>צליל</b></div><select class="input" id="defSound" aria-label="צליל ברירת מחדל"></select></div>
+      <div class="line"><div class="l"><b>רדיוס</b></div><select class="input" id="defRadius" aria-label="רדיוס ברירת מחדל"><option value="500">500 מ׳</option><option value="1000">1 ק״מ</option><option value="2000">2 ק״מ</option><option value="3000">3 ק״מ</option><option value="5000">5 ק״מ</option></select></div>
+    </div>
+    <div class="gtitle">התקנה ובדיקה</div>
+    <div class="group" style="padding:12px 14px;display:flex;flex-direction:column;gap:10px">
+      <button class="btn sec" id="install" hidden><svg class="i"><use href="#i-plus"/></svg>התקן כאפליקציה</button>
+      <p class="hint" id="iosHint" hidden style="margin:0">באייפון: לחץ על כפתור השיתוף ואז "הוסף למסך הבית".</p>
+      <button class="btn sec" id="runDemo"><svg class="i"><use href="#i-route"/></svg>נסיעה מדומה להדגמה</button>
+    </div>
+    <div class="gtitle">כדי שזה יעבוד בלילה</div>
+    <div class="group"><ul class="tips">
+      <li>השאר את האפליקציה פתוחה והמסך דלוק. דפדפנים מפסיקים לעקוב אחרי מיקום כשהמסך כבוי.</li>
+      <li>חבר מטען אם אפשר. מעקב GPS רציף צורך סוללה.</li>
+      <li>הנמך את בהירות המסך והגבר את הווליום. מצב "נא לא להפריע" עלול להשתיק את הצליל.</li>
+      <li>בדוק פעם אחת את ההתראה בנסיעה מדומה לפני שסומכים עליה בלילה.</li>
+      <li>בתוך מנהרה או תחנה תת־קרקעית ה־GPS מפסיק לעדכן. כדאי להגדיר רדיוס גדול יותר.</li>
+    </ul></div>
+    <p class="hint">עד התחנה · גרסה 2.0 · מפות © OpenStreetMap, © CARTO</p>
+  </div>
+</section>
+
+<!-- ALARM -->
+<div id="alarm" hidden role="alertdialog" aria-labelledby="alT">
+  <div class="bell"><svg class="i"><use href="#i-bell"/></svg></div>
+  <h1 id="alT">קום! מתקרבים</h1>
+  <p id="alP"></p>
+  <div class="d" id="alD"></div>
+  <div class="btns"><button class="off" id="alOff">התעוררתי, כבה</button><button class="snz" id="alSnz">נודניק</button></div>
+</div>
+<div id="toast" role="status"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+(function(){
+'use strict';
+const $=id=>document.getElementById(id);
+const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const ico=n=>'<svg class="i"><use href="#i-'+n+'"/></svg>';
+const rid=()=>Math.random().toString(36).slice(2,9);
+
+/* ================= helpers ================= */
+function hav(a,b){const R=6371000,t=Math.PI/180,dLa=(b.lat-a.lat)*t,dLo=(b.lng-a.lng)*t;
+  const x=Math.sin(dLa/2)**2+Math.cos(a.lat*t)*Math.cos(b.lat*t)*Math.sin(dLo/2)**2;return 2*R*Math.asin(Math.sqrt(x))}
+function fmtD(m){return m<1000?{n:String(Math.max(0,Math.round(m/10)*10)),u:'מטר'}:{n:(m<10000?(Math.round(m/100)/10).toString():String(Math.round(m/1000))),u:'ק״מ'}}
+function fmtS(m){const d=fmtD(m);return d.u==='מטר'?d.n+' מ׳':d.n+' ק״מ'}
+function fmtEta(s){if(s==null)return '--';const m=Math.round(s/60);if(m<1)return '<1 דק׳';if(m<60)return m+' דק׳';return Math.floor(m/60)+':'+String(m%60).padStart(2,'0')+' ש׳'}
+let toastT;function toast(t){const e=$('toast');e.textContent=t;e.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>e.classList.remove('show'),4200)}
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+/* ================= sound engine ================= */
+let AC=null;
+function ctx(){try{if(!AC){const C=window.AudioContext||window.webkitAudioContext;if(C)AC=new C()}if(AC&&AC.state==='suspended')AC.resume()}catch(e){}return AC}
+function T(c,out,f,t,d,o){o=o||{};
+  const osc=c.createOscillator(),g=c.createGain();osc.type=o.type||'sine';osc.frequency.setValueAtTime(f,t);
+  if(o.to)osc.frequency.exponentialRampToValueAtTime(o.to,t+d);
+  let n=osc;if(o.lp){const fl=c.createBiquadFilter();fl.type='lowpass';fl.frequency.value=o.lp;osc.connect(fl);n=fl}
+  n.connect(g);g.connect(out);
+  const v=o.v==null?.3:o.v,a=o.a==null?.01:o.a;
+  g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(v,t+a);
+  if(o.decay)g.gain.exponentialRampToValueAtTime(.0001,t+d);else{g.gain.setValueAtTime(v,t+Math.max(a,d-.05));g.gain.linearRampToValueAtTime(0,t+d)}
+  osc.start(t);osc.stop(t+d+.05)}
+function bell(c,o,f,t,d,v){T(c,o,f,t,d,{v:v,decay:1,a:.005});T(c,o,f*2.76,t,d*.6,{v:v*.35,decay:1,a:.005});T(c,o,f*5.4,t,d*.3,{v:v*.15,decay:1,a:.005})}
+const SOUNDS=[
+ {id:'classic',name:'קלאסי',desc:'צפצופי שעון מעורר',len:1.6,play(c,o,t){for(let i=0;i<4;i++)T(c,o,1000,t+i*.22,.11,{type:'square',v:.3});for(let i=0;i<4;i++)T(c,o,1000,t+.9+i*.22,.11,{type:'square',v:.3})}},
+ {id:'digital',name:'דיגיטלי',desc:'חד ומהיר, קשה להתעלם',len:1.4,play(c,o,t){for(let i=0;i<8;i++)T(c,o,i%2?1175:1568,t+i*.11,.09,{type:'square',v:.26,lp:5000})}},
+ {id:'chimes',name:'פעמונים',desc:'צלצול זכוכית רך',len:3,play(c,o,t){[1046,1318,1568,2093,1568,1318].forEach((f,i)=>bell(c,o,f,t+i*.34,1.6,.32))}},
+ {id:'sonar',name:'סונאר',desc:'פינג עמוק עם הד',len:2.2,play(c,o,t){[0,.4,.8].forEach((d,i)=>T(c,o,1400,t+d,1.1,{v:.42/(i+1),decay:1,a:.004}));T(c,o,700,t+1.4,.8,{v:.2,decay:1})}},
+ {id:'siren',name:'סירנה',desc:'חזק ונשמע ברעש של אוטובוס',len:3.6,play(c,o,t){for(let i=0;i<2;i++){T(c,o,600,t+i*1.8,.9,{type:'sawtooth',to:1300,v:.26,lp:2600,a:.05});T(c,o,1300,t+i*1.8+.9,.9,{type:'sawtooth',to:600,v:.26,lp:2600,a:.02})}}},
+ {id:'melody',name:'מנגינה',desc:'ארפג׳יו עליז',len:3.2,play(c,o,t){[523,659,784,1046,784,659,784,1046].forEach((f,i)=>T(c,o,f,t+i*.28,.5,{type:'triangle',v:.34,decay:1,a:.01}))}},
+ {id:'horn',name:'צופר רכבת',desc:'שתי נשיפות עמוקות',len:3.2,play(c,o,t){[0,1.5].forEach(d=>[233,294,349].forEach(f=>T(c,o,f,t+d,1.15,{type:'sawtooth',v:.2,lp:900,a:.06})))}},
+ {id:'gentle',name:'עדין',desc:'עולה לאט, בשביל להתעורר בנחת',len:4.2,play(c,o,t){[262,330,392,523].forEach((f,i)=>T(c,o,f,t+i*.25,3.4,{v:.2,a:.9,decay:1}))}}
+];
+const getSnd=id=>SOUNDS.find(s=>s.id===id);
+const Player={timer:null,el:null,ramp:null,out:null,pid:null,
+  play(opt){this.stop();const c=ctx();const vol=(opt.volume==null?1:opt.volume);let n=0;
+    if(opt.sound==='custom'){const d=store.get('customSound',null);if(d&&d.data){const el=new Audio(d.data);el.loop=true;el.volume=opt.gradual?Math.min(1,vol*.2):vol;el.play().catch(()=>{});this.el=el;
+      if(opt.gradual&&!opt.once)this.ramp=setInterval(()=>{try{el.volume=Math.min(vol,el.volume+vol*.08)}catch(e){}},1500);if(opt.once)this.timer=setTimeout(()=>this.stop(),6000);return}}
+    const s=getSnd(opt.sound)||SOUNDS[0];if(!c)return;
+    const out=c.createGain();out.connect(c.destination);this.out=out;
+    const go=()=>{const lvl=opt.gradual&&!opt.once?Math.min(1,.18+n*.09):1;out.gain.setTargetAtTime(Math.min(1,vol*lvl),c.currentTime,.05);n++;
+      s.play(c,out,c.currentTime+.03);if(!opt.once)this.timer=setTimeout(go,s.len*1000);else this.timer=setTimeout(()=>{this.stop();opt.done&&opt.done()},s.len*1000)};
+    go()},
+  stop(){clearTimeout(this.timer);clearInterval(this.ramp);if(this.el){try{this.el.pause()}catch(e){}this.el=null}
+    if(this.out){try{this.out.gain.cancelScheduledValues(0);this.out.gain.setValueAtTime(0,AC.currentTime);this.out.disconnect()}catch(e){}this.out=null}}};
+function chime(){const c=ctx();if(!c)return;const o=c.createGain();o.gain.value=.5;o.connect(c.destination);bell(c,o,1318,c.currentTime+.02,1.4,.18);bell(c,o,1760,c.currentTime+.3,1.6,.14)}
+
+/* ================= data ================= */
+const DEF={sound:store.get('defSound','chimes'),radius:store.get('defRadius',2000)};
+let alarms=store.get('alarms2',[]);
+let places=store.get('places',[]);
+const save=()=>store.set('alarms2',alarms);
+let demoAlarm=null;
+const allAlarms=()=>demoAlarm?alarms.concat([demoAlarm]):alarms;
+const RT=new Map();
+const rt=a=>{let r=RT.get(a.id);if(!r){r={startDist:null,snoozeUntil:0,heads:false,d:null,eta:null};RT.set(a.id,r)}return r};
+const S={pos:null,speed:null,watch:null,sim:null,ringing:null,wake:null,fix:false,err:null};
+
+/* ================= clock ================= */
+function tick(){const n=new Date();$('clockT').textContent=n.toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit',hour12:false});
+  const h=n.getHours();const g=h<5?'לילה טוב':h<12?'בוקר טוב':h<18?'צהריים טובים':h<22?'ערב טוב':'לילה טוב';
+  $('clockD').textContent=g+' · '+n.toLocaleDateString('he-IL',{weekday:'long',day:'numeric',month:'long'})}
+tick();setInterval(tick,5000);
+
+/* ================= home render ================= */
+function sub(a){return a.dest.name+' · '+fmtS(a.radius)+(a.useTime?' או '+a.mins+' דק׳':'')}
+function render(){
+  const list=$('list');const arr=allAlarms();list.innerHTML='';
+  $('count').textContent=arr.length?arr.filter(a=>a.enabled).length+' פעילות':'';
+  if(!arr.length){
+    list.innerHTML='<div class="empty"><svg class="art" viewBox="0 0 160 100" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M10 80 C45 80 45 30 80 30 S115 70 145 22" stroke="#26345c" stroke-width="3" stroke-dasharray="2 8"/><circle cx="10" cy="80" r="6" fill="#4da3ff"/><circle cx="145" cy="22" r="12" fill="#ffb21e"/><path d="M145 17v6l3 2" stroke="#1b1200" stroke-width="2.4"/></svg><h3>אין עדיין התראות</h3><p>בחר תחנה, ונעיר אותך כשאתה מתקרב. אפשר לישון בשקט עד התחנה שלך.</p><button class="btn main" id="emptyAdd" style="width:auto;padding:13px 22px">צור התראה ראשונה</button><div><button class="btn ghost" id="emptyDemo">או נסה נסיעה מדומה</button></div></div>';
+    $('emptyAdd').onclick=()=>openEditor();$('emptyDemo').onclick=()=>runDemo();
+  }
+  arr.forEach(a=>{
+    const r=rt(a);const el=document.createElement('div');el.className='card'+(a.enabled?' on':'');
+    const snd=a.sound==='custom'?'צליל אישי':(getSnd(a.sound)||SOUNDS[0]).name;
+    const live=a.enabled&&r.d!=null?'<span class="tag hot">'+ico('route')+'נשאר '+fmtS(r.d)+'</span>':'';
+    el.innerHTML='<button class="main" style="text-align:start"><div class="lab">'+esc(a.label||a.dest.name)+'</div><div class="sub">'+esc(sub(a))+'</div><div class="tags">'+live+'<span class="tag">'+ico('vol')+esc(snd)+'</span>'+(a.vibrate?'<span class="tag">'+ico('vib')+'רטט</span>':'')+'</div></button><label class="toggle"><input type="checkbox" '+(a.enabled?'checked':'')+' aria-label="הפעל או כבה התראה"><i></i></label>';
+    el.querySelector('.main').onclick=()=>{if(a.demo)return toast('זו הדגמה זמנית');openEditor(a)};
+    el.querySelector('input').onchange=e=>setEnabled(a,e.target.checked);
+    list.appendChild(el);
+  });
+  const act=allAlarms().filter(a=>a.enabled);const strip=$('liveStrip');
+  if(act.length){strip.hidden=false;const n=nearest();
+    strip.classList.toggle('wait',!S.fix);
+    $('liveB').textContent=n?(n.a.label||n.a.dest.name):'';
+    $('liveS').textContent=S.fix&&n&&rt(n.a).d!=null?'נשאר '+fmtS(rt(n.a).d)+' · הקש לפרטי הנסיעה':(S.err?S.err:'מחפש GPS… הקש לפרטי הנסיעה');
+  }else strip.hidden=true;
+}
+function nearest(){let best=null;allAlarms().filter(a=>a.enabled).forEach(a=>{const d=rt(a).d;const k=d==null?1e12:d;if(!best||k<best.k)best={a,k}});return best}
+$('liveStrip').onclick=()=>openLive();
+$('add').onclick=()=>openEditor();
+$('openSettings').onclick=()=>openSettings();
+
+/* ================= tracking ================= */
+function needTrack(){return allAlarms().some(a=>a.enabled)}
+function syncTrack(){
+  if(needTrack()){
+    if(demoAlarm&&demoAlarm.enabled)return; // sim feeds positions
+    startWatch();lockScreen();
+  }else{stopWatch();stopSim();unlockScreen();S.fix=false;S.speed=null;S.err=null}
+}
+function startWatch(){
+  if(S.watch!=null||S.sim)return;
+  if(!navigator.geolocation){S.err='המכשיר לא תומך באיתור מיקום';render();return}
+  try{S.watch=navigator.geolocation.watchPosition(p=>{S.err=null;feed({lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.accuracy,speed:p.coords.speed})},geoErr,{enableHighAccuracy:true,maximumAge:2000,timeout:25000})}catch(e){geoErr(e)}
+}
+function geoErr(err){
+  if(err&&err.code===3)return;
+  S.err=err&&err.code===1?'אין הרשאת מיקום':'לא מתקבל אות GPS';
+  if(err&&err.code===1){stopWatch();alarms.forEach(a=>a.enabled=false);save();unlockScreen();toast('אין הרשאת מיקום. אשר גישה למיקום בדפדפן ונסה שוב, או נסה את ההדגמה.')}
+  render();
+}
+function stopWatch(){if(S.watch!=null){try{navigator.geolocation.clearWatch(S.watch)}catch(e){}S.watch=null}}
+function stopSim(){clearInterval(S.sim);S.sim=null}
+async function lockScreen(){try{if('wakeLock' in navigator&&!S.wake){S.wake=await navigator.wakeLock.request('screen');S.wake.addEventListener('release',()=>S.wake=null)}}catch(e){}}
+function unlockScreen(){try{S.wake&&S.wake.release()}catch(e){}S.wake=null}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&needTrack())lockScreen()});
+
+function setEnabled(a,on){
+  a.enabled=on;if(!a.demo)save();
+  if(on){const r=rt(a);r.startDist=null;r.snoozeUntil=0;r.heads=false;r.d=null;ctx();askNotif();}
+  syncTrack();render();
+  if(on&&!a.demo)toast('ההתראה פעילה. השאר את המסך דלוק.');
+}
+function feed(p){
+  const prev=S.pos;const now=Date.now();let sp=p.speed;
+  if((sp==null||isNaN(sp))&&prev&&now>prev.t)sp=hav(prev,p)/((now-prev.t)/1000);
+  if(sp!=null&&!isNaN(sp))S.speed=S.speed==null?sp:S.speed*.7+sp*.3;
+  p.t=now;S.pos=p;S.fix=true;
+  if(meMarkers.length)meMarkers.forEach(m=>m(p));
+  (S.sim?[demoAlarm]:allAlarms()).filter(a=>a&&a.enabled).forEach(a=>{
+    const r=rt(a),d=hav(p,a.dest);r.d=d;r.eta=(S.speed&&S.speed>1.5)?d/S.speed:null;
+    if(r.startDist==null)r.startDist=Math.max(d,a.radius+1);
+    if(a.softHeads&&!r.heads&&d<=a.radius*2&&d>a.radius){r.heads=true;chime();toast('מתקרבים ל'+a.dest.name+'. עוד '+fmtS(d))}
+    const hit=d<=a.radius||(a.useTime&&r.eta!=null&&r.eta/60<=a.mins);
+    if(hit&&Date.now()>r.snoozeUntil&&!S.ringing)ring(a,d);
+    if(S.ringing&&S.ringing.id===a.id)$('alD').textContent=fmtS(d);
+  });
+  render();updateLive();
+}
+
+/* ================= alarm ring ================= */
+function ring(a,d){
+  S.ringing=a;$('alarm').hidden=false;$('alP').textContent=(a.label&&a.label!==a.dest.name?a.label+' · ':'')+a.dest.name;$('alD').textContent=fmtS(d);
+  $('alSnz').textContent='נודניק '+(a.snooze||3)+' דקות';
+  Player.play({sound:a.sound,volume:a.volume/100,gradual:a.gradual});
+  if(a.vibrate)vibLoop(true);
+  notify(a,d);
+}
+let vibT=null;function vibLoop(on){clearInterval(vibT);try{navigator.vibrate&&navigator.vibrate(0)}catch(e){}if(on){const v=()=>{try{navigator.vibrate&&navigator.vibrate([400,150,400,150,800])}catch(e){}};v();vibT=setInterval(v,2200)}}
+function silence(){const a=S.ringing;S.ringing=null;Player.stop();vibLoop(false);$('alarm').hidden=true;return a}
+$('alOff').onclick=()=>{const a=silence();if(a){a.enabled=false;if(!a.demo)save();if(a.demo)demoAlarm=null;syncTrack();render();toast('ההתראה כבויה. נסיעה טובה!')}};
+$('alSnz').onclick=()=>{const a=silence();if(a){rt(a).snoozeUntil=Date.now()+(a.snooze||3)*60000;toast('נעיר אותך שוב בעוד '+(a.snooze||3)+' דקות')}};
+function askNotif(){try{if('Notification' in window&&Notification.permission==='default')Notification.requestPermission().then(refreshChecks)}catch(e){}}
+function notify(a,d){try{if('Notification' in window&&Notification.permission==='granted'){const o={body:a.dest.name+' · נשאר '+fmtS(d),requireInteraction:true,tag:'arrive',vibrate:[300,150,300],icon:'icon-192.png',dir:'rtl',lang:'he'};
+  if(swReg&&swReg.showNotification)swReg.showNotification('מתקרבים ליעד',o);else new Notification('מתקרבים ליעד',o)}}catch(e){}}
+
+/* ================= maps ================= */
+const TILE='https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',ATTR='© OpenStreetMap · © CARTO';
+const meMarkers=[];
+function mkMap(el,center,z){const m=L.map(el,{zoomControl:false,attributionControl:true}).setView(center,z);m.attributionControl.setPrefix(false);L.tileLayer(TILE,{maxZoom:19,subdomains:'abcd',attribution:ATTR}).addTo(m);return m}
+const destIcon=()=>L.divIcon({className:'',html:'<div class="mk-dest">'+ico('home')+'</div>',iconSize:[0,0]});
+const meIcon=()=>L.divIcon({className:'',html:'<div class="mk-me"></div>',iconSize:[0,0]});
+function meLayer(map){let mk=null,ac=null;const f=p=>{const ll=[p.lat,p.lng];if(!mk){mk=L.marker(ll,{icon:meIcon(),interactive:false,zIndexOffset:900}).addTo(map);ac=L.circle(ll,{radius:p.acc||30,color:'#4da3ff',weight:1,fillOpacity:.08,interactive:false}).addTo(map)}else{mk.setLatLng(ll);ac.setLatLng(ll).setRadius(p.acc||30)}};meMarkers.push(f);if(S.pos)f(S.pos)}
+
+/* ================= editor ================= */
+let edMap=null,edMk=null,edCircle=null,ed=null,edSnd='chimes';
+function pages(){return ['editor','live','settings']}
+function openPage(id){$(id).classList.add('open')}
+function closePage(id){$(id).classList.remove('open')}
+function openEditor(a){
+  ed=a?JSON.parse(JSON.stringify(a)):{id:rid(),label:'',dest:null,radius:DEF.radius,useTime:false,mins:10,softHeads:true,sound:DEF.sound,volume:80,gradual:true,vibrate:true,snooze:3,enabled:true};
+  $('edTitle').textContent=a?'עריכת התראה':'התראה חדשה';$('edDelete').hidden=!a;
+  $('label').value=ed.label||'';$('radius').value=ed.radius;$('useTime').checked=ed.useTime;$('mins').value=String(ed.mins);$('minsRow').hidden=!ed.useTime;
+  $('heads').checked=ed.softHeads;$('volume').value=ed.volume;$('gradual').checked=ed.gradual;$('vibrate').checked=ed.vibrate;$('snooze').value=String(ed.snooze);
+  $('results').hidden=true;$('q').value='';
+  edSnd=ed.sound;setRadius(ed.radius);renderSounds();renderPlaces();setVol();
+  openPage('editor');
+  setTimeout(()=>{
+    if(!edMap){edMap=mkMap('edmap',[32.0853,34.7818],11);edMap.on('click',e=>setDest({lat:e.latlng.lat,lng:e.latlng.lng,name:'נקודה במפה'},false));meLayer(edMap);
+      if(!S.pos&&navigator.geolocation)try{navigator.geolocation.getCurrentPosition(p=>{if(!ed.dest)edMap.setView([p.coords.latitude,p.coords.longitude],13)},()=>{},{timeout:5000,maximumAge:120000})}catch(e){}}
+    edMap.invalidateSize();
+    if(ed.dest)setDest(ed.dest,true,true);else{updDest();if(S.pos)edMap.setView([S.pos.lat,S.pos.lng],13)}
+  },340);
+}
+function updDest(){const d=ed.dest;$('destName').textContent=d?d.name:'עוד לא נבחר יעד';$('destSub').textContent=d?d.lat.toFixed(4)+', '+d.lng.toFixed(4):'חפש למעלה או הקש על המפה';$('saveplace').hidden=!d;
+  if(d){const sv=places.some(p=>hav(p,d)<100);$('saveplace').style.color=sv?'var(--accent)':''}}
+function setDest(d,fit,keepLabel){
+  ed.dest=d;updDest();
+  const ll=[d.lat,d.lng];
+  if(!edMk){edMk=L.marker(ll,{icon:destIcon(),interactive:false}).addTo(edMap);edCircle=L.circle(ll,{radius:ed.radius,color:'#ffb21e',weight:2,dashArray:'6 6',fillColor:'#ffb21e',fillOpacity:.1,interactive:false}).addTo(edMap)}
+  else{edMk.setLatLng(ll);edCircle.setLatLng(ll).setRadius(ed.radius)}
+  if(fit)edMap.fitBounds(edCircle.getBounds().pad(.6));
+  if(!keepLabel&&!$('label').value.trim()&&d.name!=='נקודה במפה')$('label').placeholder=d.name;
+}
+const RADII=[500,1000,2000,5000];
+function setRadius(r,slider){ed.radius=r;$('radiusOut').textContent=fmtS(r);if(!slider)$('radius').value=r;
+  $('rchips').innerHTML='';RADII.forEach(v=>{const b=document.createElement('button');b.className='chip';b.type='button';b.textContent=fmtS(v);b.setAttribute('aria-pressed',String(v===r));b.onclick=()=>setRadius(v);$('rchips').appendChild(b)});
+  if(edCircle)edCircle.setRadius(r)}
+$('radius').oninput=e=>setRadius(+e.target.value,true);
+$('useTime').onchange=e=>{$('minsRow').hidden=!e.target.checked};
+function setVol(){$('volOut').textContent=$('volume').value+'%'}$('volume').oninput=setVol;
+
+/* sounds list */
+let playingId=null;
+function renderSounds(){
+  const box=$('sounds');box.innerHTML='';
+  const cs=store.get('customSound',null);
+  const list=SOUNDS.concat(cs?[{id:'custom',name:'הצליל שלי',desc:cs.name}]:[]);
+  list.forEach(s=>{
+    const row=document.createElement('div');row.className='snd';row.setAttribute('role','radio');row.setAttribute('aria-checked',String(edSnd===s.id));row.tabIndex=0;
+    row.innerHTML='<span class="rad"></span><span class="l"><b>'+esc(s.name)+'</b><small>'+esc(s.desc)+'</small></span><button type="button" class="play'+(playingId===s.id?' playing':'')+'" aria-label="נגן '+esc(s.name)+'">'+ico(playingId===s.id?'stop':'play')+'</button>';
+    row.onclick=e=>{if(e.target.closest('.play'))return;edSnd=s.id;renderSounds()};
+    row.onkeydown=e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();edSnd=s.id;renderSounds()}};
+    row.querySelector('.play').onclick=()=>{
+      if(playingId===s.id){Player.stop();playingId=null;renderSounds();return}
+      edSnd=s.id;playingId=s.id;Player.play({sound:s.id,volume:$('volume').value/100,once:true,done:()=>{playingId=null;renderSounds()}});renderSounds()};
+    box.appendChild(row);
+  });
+  const up=document.createElement('label');up.className='snd';up.style.cursor='pointer';
+  up.innerHTML='<span class="rad" style="border-style:dashed">'+'</span><span class="l"><b>הוסף צליל מהמכשיר</b><small>קובץ שמע עד 1.5MB</small></span><input type="file" id="sfile" accept="audio/*" hidden>';
+  box.appendChild(up);
+  up.querySelector('input').onchange=e=>{const f=e.target.files[0];if(!f)return;if(f.size>1.5*1024*1024){toast('הקובץ גדול מדי. בחר קובץ עד 1.5MB.');return}
+    const fr=new FileReader();fr.onload=()=>{store.set('customSound',{name:f.name.slice(0,40),data:fr.result});edSnd='custom';renderSounds();toast('הצליל נוסף')};fr.readAsDataURL(f)};
+}
+$('volume').addEventListener('change',()=>{if(playingId){Player.stop();playingId=null;renderSounds()}});
+
+/* places */
+function renderPlaces(){const box=$('places');box.innerHTML='';$('placesBox').hidden=!places.length;
+  places.forEach((p,i)=>{const c=document.createElement('span');c.className='chip';c.innerHTML='<button type="button" style="font:inherit">'+esc(p.name.length>20?p.name.slice(0,20)+'…':p.name)+'</button><button type="button" class="x" aria-label="הסר מקום שמור">×</button>';
+    c.children[0].onclick=()=>{setDest({lat:p.lat,lng:p.lng,name:p.name},true)};
+    c.children[1].onclick=()=>{places.splice(i,1);store.set('places',places);renderPlaces();updDest()};box.appendChild(c)})}
+$('saveplace').onclick=()=>{const d=ed.dest;if(!d)return;const i=places.findIndex(p=>hav(p,d)<100);
+  if(i>=0){places.splice(i,1);toast('הוסר מהמקומות השמורים')}else{places.unshift({lat:d.lat,lng:d.lng,name:$('label').value.trim()||d.name});places=places.slice(0,8);toast('נשמר')}
+  store.set('places',places);renderPlaces();updDest()};
+
+/* search */
+$('srchForm').onsubmit=async e=>{
+  e.preventDefault();const q=$('q').value.trim();if(!q)return;
+  const box=$('results');box.hidden=false;box.innerHTML='<div class="msg">מחפש…</div>';
+  try{
+    const r=await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=he&q='+encodeURIComponent(q));
+    if(!r.ok)throw 0;const j=await r.json();box.innerHTML='';
+    if(!j.length){box.innerHTML='<div class="msg">לא נמצאו תוצאות. נסה שם אחר או הקש על המפה.</div>';return}
+    j.forEach(x=>{const b=document.createElement('button');b.type='button';b.textContent=x.display_name;
+      b.onclick=()=>{box.hidden=true;setDest({lat:+x.lat,lng:+x.lon,name:x.name||x.display_name.split(',')[0]},true)};box.appendChild(b)});
+  }catch(err){box.innerHTML='<div class="msg">החיפוש לא זמין כרגע. הקש על המפה כדי לבחור יעד.</div>'}
+};
+
+function collect(){
+  ed.label=$('label').value.trim();ed.radius=+$('radius').value;ed.useTime=$('useTime').checked;ed.mins=+$('mins').value;ed.softHeads=$('heads').checked;
+  ed.sound=edSnd;ed.volume=+$('volume').value;ed.gradual=$('gradual').checked;ed.vibrate=$('vibrate').checked;ed.snooze=+$('snooze').value;return ed}
+function closeEditor(){Player.stop();playingId=null;closePage('editor')}
+$('edClose').onclick=closeEditor;
+$('edSave').onclick=()=>{
+  if(!ed.dest){toast('בחר יעד בחיפוש או בהקשה על המפה');return}
+  collect();if(!ed.label)ed.label=ed.dest.name;
+  const i=alarms.findIndex(a=>a.id===ed.id);ed.enabled=true;
+  if(i>=0)alarms[i]=ed;else alarms.unshift(ed);
+  const rr=rt(ed);rr.startDist=null;rr.snoozeUntil=0;rr.heads=false;
+  save();closeEditor();ctx();askNotif();syncTrack();render();toast('ההתראה פעילה. השאר את המסך דלוק.');
+};
+$('edDelete').onclick=()=>{const i=alarms.findIndex(a=>a.id===ed.id);if(i>=0){alarms.splice(i,1);save();syncTrack();render()}closeEditor();toast('ההתראה נמחקה')};
+$('edSim').onclick=()=>{if(!ed.dest){toast('בחר קודם יעד');return}collect();closeEditor();runDemo(Object.assign({},ed,{id:'demo',demo:true,enabled:true,label:ed.label||ed.dest.name}))};
+
+/* ================= demo ================= */
+function runDemo(a){
+  if(demoAlarm){demoAlarm=null;stopSim()}
+  stopWatch();
+  a=a||{id:'demo',demo:true,enabled:true,label:'הדגמה: תחנה מרכזית',dest:{lat:32.0733,lng:34.7915,name:'תחנה מרכזית תל אביב'},radius:2000,useTime:false,mins:10,softHeads:true,sound:DEF.sound,volume:80,gradual:false,vibrate:true,snooze:1};
+  a.id='demo';a.demo=true;a.enabled=true;demoAlarm=a;RT.delete('demo');S.speed=null;S.fix=false;ctx();
+  const R=6371000,br=250*Math.PI/180,dist=Math.max(5000,a.radius*2.6);
+  const dLat=(dist*Math.cos(br))/R*180/Math.PI,dLng=(dist*Math.sin(br))/(R*Math.cos(a.dest.lat*Math.PI/180))*180/Math.PI;
+  let t=0;const step=dist/70;
+  S.sim=setInterval(()=>{t=Math.min(dist,t+step);const k=1-t/dist;feed({lat:a.dest.lat+dLat*k,lng:a.dest.lng+dLng*k,acc:6,speed:24});if(t>=dist){clearInterval(S.sim);S.sim=null}},450);
+  closePage('settings');render();toast('נסיעה מדומה התחילה. האזעקה תופיע בעוד כמה שניות.');setTimeout(()=>openLive(),400);
+}
+
+/* ================= live page ================= */
+let lvMap=null,lvDest=null,lvCircle=null,lvFor=null;
+function openLive(){
+  const n=nearest();if(!n){toast('אין התראה פעילה');return}
+  lvFor=n.a;openPage('live');
+  setTimeout(()=>{
+    if(!lvMap){lvMap=mkMap('lvmap',[lvFor.dest.lat,lvFor.dest.lng],12);meLayer(lvMap)}
+    lvMap.invalidateSize();drawLiveDest();updateLive(true)},340);
+}
+function drawLiveDest(){const a=lvFor;if(!a||!lvMap)return;const ll=[a.dest.lat,a.dest.lng];
+  if(lvDest){lvMap.removeLayer(lvDest);lvMap.removeLayer(lvCircle)}
+  lvDest=L.marker(ll,{icon:destIcon(),interactive:false}).addTo(lvMap);
+  lvCircle=L.circle(ll,{radius:a.radius,color:'#ffb21e',weight:2,dashArray:'6 6',fillColor:'#ffb21e',fillOpacity:.1,interactive:false}).addTo(lvMap)}
+let lastFit=0;
+function updateLive(fit){
+  if(!$('live').classList.contains('open'))return;
+  const n=nearest();if(!n){closePage('live');return}
+  if(n.a!==lvFor){lvFor=n.a;drawLiveDest()}
+  const a=lvFor,r=rt(a);
+  $('lvName').textContent=a.label||a.dest.name;$('lvSub').textContent=a.dest.name+' · התראה ב־'+fmtS(a.radius)+(a.useTime?' או '+a.mins+' דק׳':'');
+  if(r.d==null){$('lvN').textContent='--';$('lvU').textContent=S.err||'מחפש GPS…';return}
+  const f=fmtD(r.d);$('lvN').textContent=f.n;$('lvU').textContent=f.u+' ליעד';
+  const prog=Math.max(0,Math.min(1,(r.startDist-r.d)/Math.max(1,r.startDist-a.radius)));
+  $('ringfg').style.strokeDashoffset=326.7*(1-prog);
+  $('sEta').textContent=fmtEta(r.eta);$('sSpd').textContent=S.speed!=null?Math.round(S.speed*3.6):'--';$('sAcc').textContent=S.pos&&S.pos.acc?Math.round(S.pos.acc)+' מ׳':'--';
+  if(lvMap&&S.pos&&(fit||Date.now()-lastFit>8000)){lastFit=Date.now();lvMap.fitBounds(L.latLngBounds([[S.pos.lat,S.pos.lng],[a.dest.lat,a.dest.lng]]).pad(.35),{animate:false})}
+}
+$('lvClose').onclick=()=>closePage('live');
+$('lvLocate').onclick=()=>{if(S.pos&&lvMap)lvMap.setView([S.pos.lat,S.pos.lng],15)};
+$('lvOff').onclick=()=>{const a=lvFor;if(a){a.enabled=false;if(a.demo)demoAlarm=null;else save();syncTrack();render()}closePage('live')};
+
+/* ================= settings / readiness ================= */
+let swReg=null,deferred=null;
+function chk(cls,title,sub,btn){const d=document.createElement('div');d.className='chk '+cls;
+  d.innerHTML='<span class="s">'+ico(cls==='ok'?'check':cls==='bad'?'x':'dash')+'</span><span class="l"><b>'+title+'</b><small>'+sub+'</small></span>';
+  if(btn){const b=document.createElement('button');b.className='btn sec sm';b.textContent=btn[0];b.onclick=btn[1];d.appendChild(b)}return d}
+async function refreshChecks(){
+  const box=$('checks');box.innerHTML='';
+  let perm='prompt';try{perm=(await navigator.permissions.query({name:'geolocation'})).state}catch(e){}
+  const secure=window.isSecureContext;
+  box.appendChild(!secure?chk('bad','חיבור מאובטח','האפליקציה חייבת להיפתח ב־https כדי לקבל מיקום'):
+    chk(perm==='granted'?'ok':perm==='denied'?'bad':'mid','הרשאת מיקום',perm==='granted'?'מאושרת':perm==='denied'?'חסומה. אפשר לשנות בהגדרות הדפדפן':'עוד לא אושרה',perm==='granted'?null:['בדוק GPS',testGps]));
+  const nt='Notification' in window?Notification.permission:'unsupported';
+  box.appendChild(chk(nt==='granted'?'ok':nt==='denied'||nt==='unsupported'?'bad':'mid','התראות במערכת',nt==='granted'?'מאושרות':nt==='unsupported'?'לא נתמכות במכשיר הזה':nt==='denied'?'חסומות':'מומלץ לאשר, כגיבוי לצליל',nt==='default'?['אשר',()=>Notification.requestPermission().then(refreshChecks)]:null));
+  box.appendChild(chk('mid','צליל ורטט','בדוק שהצליל נשמע בעוצמה מספקת',['נגן בדיקה',()=>{Player.play({sound:DEF.sound,volume:.8,once:true});if(navigator.vibrate)navigator.vibrate([200,100,200])}]));
+  box.appendChild(chk('wakeLock' in navigator?'ok':'bad','מסך דלוק','wakeLock' in navigator?'האפליקציה תשאיר את המסך דלוק במהלך נסיעה':'הדפדפן לא תומך. כבה נעילה אוטומטית ידנית'));
+  const sa=window.matchMedia('(display-mode: standalone)').matches||navigator.standalone;
+  box.appendChild(chk(sa?'ok':'mid','מותקנת כאפליקציה',sa?'פועלת במסך מלא':'מומלץ להתקין למסך הבית'));
+}
+function testGps(){toast('בודק GPS…');if(!navigator.geolocation){toast('אין תמיכה במיקום');return}
+  navigator.geolocation.getCurrentPosition(p=>{toast('GPS פעיל. דיוק '+Math.round(p.coords.accuracy)+' מ׳');refreshChecks()},e=>{toast(e.code===1?'המיקום חסום. אשר אותו בהגדרות הדפדפן.':'לא התקבל אות GPS');refreshChecks()},{enableHighAccuracy:true,timeout:15000})}
+function openSettings(){
+  const ds=$('defSound');ds.innerHTML='';SOUNDS.forEach(s=>{const o=document.createElement('option');o.value=s.id;o.textContent=s.name;ds.appendChild(o)});ds.value=DEF.sound;
+  $('defRadius').value=String(DEF.radius);
+  const ios=/iphone|ipad|ipod/i.test(navigator.userAgent);$('iosHint').hidden=!ios||!!navigator.standalone;$('install').hidden=!deferred;
+  refreshChecks();openPage('settings')}
+$('defSound').onchange=e=>{DEF.sound=e.target.value;store.set('defSound',DEF.sound)};
+$('defRadius').onchange=e=>{DEF.radius=+e.target.value;store.set('defRadius',DEF.radius)};
+$('stClose').onclick=()=>closePage('settings');
+$('runDemo').onclick=()=>runDemo();
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferred=e});
+$('install').onclick=async()=>{if(!deferred)return;deferred.prompt();try{await deferred.userChoice}catch(e){}deferred=null;$('install').hidden=true};
+
+/* ================= boot ================= */
+document.addEventListener('pointerdown',()=>{ctx();$('resume').hidden=true},{passive:true});
+$('resume').onclick=()=>{ctx();$('resume').hidden=true;toast('הצליל מוכן')};
+if('serviceWorker' in navigator&&location.protocol.startsWith('http')){navigator.serviceWorker.register('sw.js').then(r=>swReg=r).catch(()=>{})}
+alarms.forEach(a=>{a.vibrate=a.vibrate!==false});
+render();
+if(alarms.some(a=>a.enabled)){$('resume').hidden=false;syncTrack();render()}
+window.__app={alarms:()=>alarms,runDemo,openEditor,openSettings,state:S};
+})();
+</script>
+</body>
+</html>
