@@ -404,16 +404,30 @@ const SOUNDS=[
  {id:'gentle',name:'עדין',desc:'עולה לאט, בשביל להתעורר בנחת',len:4.2,play(c,o,t){[262,330,392,523].forEach((f,i)=>T(c,o,f,t+i*.25,3.4,{v:.2,a:.9,decay:1}))}}
 ];
 const getSnd=id=>SOUNDS.find(s=>s.id===id);
+const MAX_SOUND=20*1024*1024;
+const idb={open(){return new Promise((res,rej)=>{const r=indexedDB.open('adhatachana',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})},
+  async put(k,v){const db=await this.open();return new Promise((res,rej)=>{const t=db.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=()=>res();t.onerror=()=>rej(t.error)})},
+  async get(k){const db=await this.open();return new Promise((res,rej)=>{const q=db.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})}};
+async function pushCustomNative(blob){const CH=3*256*1024;
+  for(let o=0,i=0;o<blob.size;o+=CH,i++){const part=blob.slice(o,o+CH);
+    const b64=await new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(String(fr.result).split(',')[1]);fr.onerror=rej;fr.readAsDataURL(part)});
+    await NA.customChunk({data:b64,reset:i===0})}}
+(async()=>{try{const old=store.get('customSound',null);if(old&&old.data){const b=await (await fetch(old.data)).blob();await idb.put('customSound',b);store.set('customSoundMeta',{name:old.name,size:b.size});try{localStorage.removeItem('customSound')}catch(e){}}}catch(e){}})();
 const Player={timer:null,el:null,ramp:null,out:null,pid:null,
   play(opt){this.stop();const c=ctx();const vol=(opt.volume==null?1:opt.volume);let n=0;
-    if(opt.sound==='custom'){const d=store.get('customSound',null);if(d&&d.data){const el=new Audio(d.data);el.loop=true;el.volume=opt.gradual?Math.min(1,vol*.2):vol;el.play().catch(()=>{});this.el=el;
-      if(opt.gradual&&!opt.once)this.ramp=setInterval(()=>{try{el.volume=Math.min(vol,el.volume+vol*.08)}catch(e){}},1500);if(opt.once)this.timer=setTimeout(()=>this.stop(),6000);return}}
+    if(opt.sound==='custom'){const tok=this.tok=(this.tok||0)+1;
+      idb.get('customSound').then(blob=>{if(this.tok!==tok)return;
+        if(!blob){this.play(Object.assign({},opt,{sound:'chimes'}));return}
+        const el=new Audio(URL.createObjectURL(blob));el.loop=true;el.volume=opt.gradual&&!opt.once?Math.min(1,vol*.2):vol;el.play().catch(()=>{});this.el=el;
+        if(opt.gradual&&!opt.once)this.ramp=setInterval(()=>{try{el.volume=Math.min(vol,el.volume+vol*.08)}catch(e){}},1500);
+        if(opt.once)this.timer=setTimeout(()=>{this.stop();opt.done&&opt.done()},8000)}).catch(()=>{});
+      return}
     const s=getSnd(opt.sound)||SOUNDS[0];if(!c)return;
     const out=c.createGain();out.connect(c.destination);this.out=out;
     const go=()=>{const lvl=opt.gradual&&!opt.once?Math.min(1,.18+n*.09):1;out.gain.setTargetAtTime(Math.min(1,vol*lvl),c.currentTime,.05);n++;
       s.play(c,out,c.currentTime+.03);if(!opt.once)this.timer=setTimeout(go,s.len*1000);else this.timer=setTimeout(()=>{this.stop();opt.done&&opt.done()},s.len*1000)};
     go()},
-  stop(){clearTimeout(this.timer);clearInterval(this.ramp);if(this.el){try{this.el.pause()}catch(e){}this.el=null}
+  stop(){this.tok=(this.tok||0)+1;clearTimeout(this.timer);clearInterval(this.ramp);if(this.el){try{this.el.pause()}catch(e){}this.el=null}
     if(this.out){try{this.out.gain.cancelScheduledValues(0);this.out.gain.setValueAtTime(0,AC.currentTime);this.out.disconnect()}catch(e){}this.out=null}}};
 function chime(){const c=ctx();if(!c)return;const o=c.createGain();o.gain.value=.5;o.connect(c.destination);bell(c,o,1318,c.currentTime+.02,1.4,.18);bell(c,o,1760,c.currentTime+.3,1.6,.14)}
 
@@ -527,8 +541,7 @@ function ring(a,d){
   S.ringing=a;$('alarm').hidden=false;$('alP').textContent=(a.label&&a.label!==a.dest.name?a.label+' · ':'')+a.dest.name;$('alD').textContent=fmtS(d);
   $('alSnz').textContent='נודניק '+(a.snooze||3)+' דקות';
   if(NATIVE){
-    const cs=a.sound==='custom'?store.get('customSound',null):null;
-    NA.start({sound:a.sound,volume:a.volume/100,gradual:a.gradual,vibrate:a.vibrate,title:'מתקרבים ל'+a.dest.name,text:'נשאר '+fmtS(d)+' · הקש כדי לכבות',data:cs&&cs.data?cs.data.split(',')[1]:''}).catch(()=>{Player.play({sound:a.sound,volume:a.volume/100,gradual:a.gradual})});
+    NA.start({sound:a.sound,volume:a.volume/100,gradual:a.gradual,vibrate:a.vibrate,title:'מתקרבים ל'+a.dest.name,text:'נשאר '+fmtS(d)+' · הקש כדי לכבות',data:''}).catch(()=>{Player.play({sound:a.sound,volume:a.volume/100,gradual:a.gradual})});
   }else{
     Player.play({sound:a.sound,volume:a.volume/100,gradual:a.gradual});
     if(a.vibrate)vibLoop(true);
@@ -593,7 +606,7 @@ function setVol(){$('volOut').textContent=$('volume').value+'%'}$('volume').onin
 let playingId=null;
 function renderSounds(){
   const box=$('sounds');box.innerHTML='';
-  const cs=store.get('customSound',null);
+  const cs=store.get('customSoundMeta',null);
   const list=SOUNDS.concat(cs?[{id:'custom',name:'הצליל שלי',desc:cs.name}]:[]);
   list.forEach(s=>{
     const row=document.createElement('div');row.className='snd';row.setAttribute('role','radio');row.setAttribute('aria-checked',String(edSnd===s.id));row.tabIndex=0;
@@ -606,10 +619,13 @@ function renderSounds(){
     box.appendChild(row);
   });
   const up=document.createElement('label');up.className='snd';up.style.cursor='pointer';
-  up.innerHTML='<span class="rad" style="border-style:dashed">'+'</span><span class="l"><b>הוסף צליל מהמכשיר</b><small>קובץ שמע עד 1.5MB</small></span><input type="file" id="sfile" accept="audio/*" hidden>';
+  up.innerHTML='<span class="rad" style="border-style:dashed">'+'</span><span class="l"><b>הוסף צליל מהמכשיר</b><small>קובץ שמע עד 20MB</small></span><input type="file" id="sfile" accept="audio/*" hidden>';
   box.appendChild(up);
-  up.querySelector('input').onchange=e=>{const f=e.target.files[0];if(!f)return;if(f.size>1.5*1024*1024){toast('הקובץ גדול מדי. בחר קובץ עד 1.5MB.');return}
-    const fr=new FileReader();fr.onload=()=>{store.set('customSound',{name:f.name.slice(0,40),data:fr.result});edSnd='custom';renderSounds();toast('הצליל נוסף')};fr.readAsDataURL(f)};
+  up.querySelector('input').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+    if(f.size>MAX_SOUND){toast('הקובץ גדול מדי. בחר קובץ עד 20MB.');return}
+    toast('שומר את הצליל…');
+    try{await idb.put('customSound',f);if(NATIVE)await pushCustomNative(f);store.set('customSoundMeta',{name:f.name.slice(0,40),size:f.size});edSnd='custom';renderSounds();toast('הצליל נוסף')}
+    catch(err){toast('לא הצלחתי לשמור את הקובץ. נסה קובץ קטן יותר.')}};
 }
 $('volume').addEventListener('change',()=>{if(playingId){Player.stop();playingId=null;renderSounds()}});
 

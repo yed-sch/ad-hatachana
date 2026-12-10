@@ -81,7 +81,10 @@ public class NativeAlarmPlugin extends Plugin {
                     .setUsage(AudioAttributes.USAGE_ALARM)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build());
-            if (data != null && data.length() > 0) {
+            File custom = new File(ctx.getFilesDir(), "custom_alarm.bin");
+            if ("custom".equals(sound) && custom.exists() && custom.length() > 0) {
+                player.setDataSource(custom.getAbsolutePath());
+            } else if (data != null && data.length() > 0) {
                 File f = new File(ctx.getCacheDir(), "custom_alarm.bin");
                 try (FileOutputStream out = new FileOutputStream(f)) {
                     out.write(Base64.decode(data, Base64.DEFAULT));
@@ -133,6 +136,21 @@ public class NativeAlarmPlugin extends Plugin {
 
         try { showNotification(ctx, title, text); } catch (Exception ignored) { }
         call.resolve();
+    }
+
+    @PluginMethod
+    public void customChunk(PluginCall call) {
+        try {
+            String data = call.getString("data", "");
+            boolean reset = call.getBoolean("reset", false);
+            File f = new File(getContext().getFilesDir(), "custom_alarm.bin");
+            try (FileOutputStream out = new FileOutputStream(f, !reset)) {
+                out.write(Base64.decode(data, Base64.DEFAULT));
+            }
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("custom_failed");
+        }
     }
 
     @PluginMethod
