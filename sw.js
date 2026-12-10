@@ -1,7 +1,7 @@
-const V = 'ad-hatachana-v2';
+const V = 'ad-hatachana-v3';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 const RUNTIME_HOSTS = ['cdnjs.cloudflare.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
-const TILE_HOST = 'basemaps.cartocdn.com';
+const TILE_HOST = 'tile.openstreetmap.org';
 const TILE_MAX = 400;
 
 self.addEventListener('install', e => {
@@ -21,7 +21,7 @@ self.addEventListener('fetch', e => {
   if (r.method !== 'GET') return;
   const u = new URL(r.url);
   if (u.origin === location.origin) {
-    e.respondWith(caches.match(r, { ignoreSearch: true }).then(hit => hit || fetch(r)));
+    e.respondWith(fetch(r).then(res => { if (res.ok) { const cp = res.clone(); caches.open(V).then(c => c.put(r, cp)); } return res; }).catch(() => caches.match(r, { ignoreSearch: true })));
     return;
   }
   if (RUNTIME_HOSTS.includes(u.hostname)) {

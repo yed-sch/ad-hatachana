@@ -110,6 +110,7 @@ select.input{width:auto;padding:8px 10px;font-size:14px;border-radius:10px}
   linear-gradient(90deg,var(--line) 1px,transparent 1px) 0 0/48px 48px,#0d1428}
 #edmap{height:230px;border-radius:18px;border:1px solid var(--line);overflow:hidden;margin-bottom:12px}
 .leaflet-container{background:#0d1428;font-family:var(--body)}
+.leaflet-tile-pane{filter:invert(1) hue-rotate(200deg) brightness(.92) contrast(.9) saturate(.65)}
 .leaflet-control-attribution{background:rgba(10,15,30,.75)!important;color:var(--mut)!important;font-size:10px}
 .leaflet-control-attribution a{color:var(--mut)!important}
 .srch{display:flex;gap:8px;margin-bottom:8px}
@@ -341,7 +342,7 @@ ul.tips li::before{content:"";width:6px;height:6px;border-radius:50%;background:
       <li>בדוק פעם אחת את ההתראה בנסיעה מדומה לפני שסומכים עליה בלילה.</li>
       <li>בתוך מנהרה או תחנה תת־קרקעית ה־GPS מפסיק לעדכן. כדאי להגדיר רדיוס גדול יותר.</li>
     </ul></div>
-    <p class="hint">עד התחנה · גרסה 2.0 · מפות © OpenStreetMap, © CARTO</p>
+    <p class="hint">עד התחנה · גרסה 2.0 · מפות וחיפוש © OpenStreetMap</p>
   </div>
 </section>
 
@@ -522,9 +523,9 @@ function notify(a,d){try{if('Notification' in window&&Notification.permission===
   if(swReg&&swReg.showNotification)swReg.showNotification('מתקרבים ליעד',o);else new Notification('מתקרבים ליעד',o)}}catch(e){}}
 
 /* ================= maps ================= */
-const TILE='https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',ATTR='© OpenStreetMap · © CARTO';
+const TILE='https://tile.openstreetmap.org/{z}/{x}/{y}.png',ATTR='© OpenStreetMap';
 const meMarkers=[];
-function mkMap(el,center,z){const m=L.map(el,{zoomControl:false,attributionControl:true}).setView(center,z);m.attributionControl.setPrefix(false);L.tileLayer(TILE,{maxZoom:19,subdomains:'abcd',attribution:ATTR}).addTo(m);return m}
+function mkMap(el,center,z){const m=L.map(el,{zoomControl:false,attributionControl:true}).setView(center,z);m.attributionControl.setPrefix(false);L.tileLayer(TILE,{maxZoom:19,attribution:ATTR}).addTo(m);return m}
 const destIcon=()=>L.divIcon({className:'',html:'<div class="mk-dest">'+ico('home')+'</div>',iconSize:[0,0]});
 const meIcon=()=>L.divIcon({className:'',html:'<div class="mk-me"></div>',iconSize:[0,0]});
 function meLayer(map){let mk=null,ac=null;const f=p=>{const ll=[p.lat,p.lng];if(!mk){mk=L.marker(ll,{icon:meIcon(),interactive:false,zIndexOffset:900}).addTo(map);ac=L.circle(ll,{radius:p.acc||30,color:'#4da3ff',weight:1,fillOpacity:.08,interactive:false}).addTo(map)}else{mk.setLatLng(ll);ac.setLatLng(ll).setRadius(p.acc||30)}};meMarkers.push(f);if(S.pos)f(S.pos)}
@@ -600,17 +601,27 @@ $('saveplace').onclick=()=>{const d=ed.dest;if(!d)return;const i=places.findInde
   if(i>=0){places.splice(i,1);toast('הוסר מהמקומות השמורים')}else{places.unshift({lat:d.lat,lng:d.lng,name:$('label').value.trim()||d.name});places=places.slice(0,8);toast('נשמר')}
   store.set('places',places);renderPlaces();updDest()};
 
-/* search */
+/* search: Photon (fuzzy, biased to the map view) then Nominatim */
+async function geocode(q){
+  const c=edMap?edMap.getCenter():{lat:32.08,lng:34.78};let out=[],failed=0;
+  try{const r=await fetch('https://photon.komoot.io/api/?limit=8&lang=default&lat='+c.lat.toFixed(4)+'&lon='+c.lng.toFixed(4)+'&q='+encodeURIComponent(q));
+    if(!r.ok)throw 0;const j=await r.json();
+    out=(j.features||[]).map(f=>{const p=f.properties||{};const parts=[p.name,p.street&&(p.street+(p.housenumber?' '+p.housenumber:'')),p.city||p.district||p.county,p.country].filter(Boolean);
+      return {lat:f.geometry.coordinates[1],lng:f.geometry.coordinates[0],name:p.name||parts[0]||q,full:[...new Set(parts)].join(', ')}})}catch(e){failed++}
+  if(!out.length){try{const r=await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=he&q='+encodeURIComponent(q));
+    if(!r.ok)throw 0;const j=await r.json();out=j.map(x=>({lat:+x.lat,lng:+x.lon,name:x.name||x.display_name.split(',')[0],full:x.display_name}))}catch(e){failed++}}
+  if(!out.length&&failed>=2)throw new Error('net');
+  const seen=new Set();return out.filter(x=>{const k=x.lat.toFixed(4)+x.lng.toFixed(4);if(seen.has(k))return false;seen.add(k);return true})
+}
 $('srchForm').onsubmit=async e=>{
   e.preventDefault();const q=$('q').value.trim();if(!q)return;
   const box=$('results');box.hidden=false;box.innerHTML='<div class="msg">מחפש…</div>';
   try{
-    const r=await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=he&q='+encodeURIComponent(q));
-    if(!r.ok)throw 0;const j=await r.json();box.innerHTML='';
-    if(!j.length){box.innerHTML='<div class="msg">לא נמצאו תוצאות. נסה שם אחר או הקש על המפה.</div>';return}
-    j.forEach(x=>{const b=document.createElement('button');b.type='button';b.textContent=x.display_name;
-      b.onclick=()=>{box.hidden=true;setDest({lat:+x.lat,lng:+x.lon,name:x.name||x.display_name.split(',')[0]},true)};box.appendChild(b)});
-  }catch(err){box.innerHTML='<div class="msg">החיפוש לא זמין כרגע. הקש על המפה כדי לבחור יעד.</div>'}
+    const j=await geocode(q);box.innerHTML='';
+    if(!j.length){box.innerHTML='<div class="msg">לא נמצאו תוצאות. נסה שם קצר יותר, למשל שם העיר או התחנה, או הקש על המפה.</div>';return}
+    j.forEach(x=>{const b=document.createElement('button');b.type='button';b.textContent=x.full||x.name;
+      b.onclick=()=>{box.hidden=true;setDest({lat:x.lat,lng:x.lng,name:x.name},true)};box.appendChild(b)});
+  }catch(err){box.innerHTML='<div class="msg">אין חיבור לשירות החיפוש. בדוק חיבור לאינטרנט או הקש על המפה כדי לבחור יעד.</div>'}
 };
 
 function collect(){
